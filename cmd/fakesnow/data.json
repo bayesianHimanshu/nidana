@@ -1,0 +1,63 @@
+{
+  "teams": [
+    {"key": "storefront", "name": "Storefront", "email": "storefront-oncall@shop.example"},
+    {"key": "checkout", "name": "Checkout", "email": "checkout-oncall@shop.example"},
+    {"key": "payments", "name": "Payments", "email": "payments-oncall@shop.example"},
+    {"key": "platform", "name": "Platform", "email": "platform-oncall@shop.example"}
+  ],
+
+  "services": [
+    {"key": "storefront", "criticality": 1, "team": "storefront"},
+    {"key": "catalog", "criticality": 2, "team": "storefront"},
+    {"key": "checkout", "criticality": 1, "team": "checkout"},
+    {"key": "payments", "criticality": 1, "team": "payments"},
+    {"key": "inventory", "criticality": 2, "team": "checkout"},
+    {"key": "shop-postgres", "criticality": 1, "team": "platform"}
+  ],
+
+  "dependencies": [
+    {"from": "storefront", "to": "catalog"},
+    {"from": "storefront", "to": "checkout"},
+    {"from": "checkout", "to": "payments"},
+    {"from": "checkout", "to": "inventory"},
+    {"from": "catalog", "to": "shop-postgres"},
+    {"from": "checkout", "to": "shop-postgres"},
+    {"from": "inventory", "to": "shop-postgres"},
+    {"from": "payments", "to": "shop-postgres"}
+  ],
+
+  "changes": [
+    {"service": "catalog", "category": "release", "planned_start_ago": "320h", "planned_duration": "30m", "duration": "25m",
+     "commit": "6233016ccff720d2b17032f5426758fe5d993427", "summary": "Add sort by price to category pages"},
+    {"service": "shop-postgres", "category": "config", "planned_start_ago": "300h", "planned_duration": "1h", "duration": "40m",
+     "commit": "5fc7980d760d70f682846679f123ea890e01bbc2", "summary": "Raise autovacuum worker count from 3 to 4"},
+    {"service": "storefront", "category": "release", "planned_start_ago": "290h", "planned_duration": "30m", "started_late": "2h", "duration": "30m",
+     "commit": "4d8fa20b17415dee8fd12e61486eee265af2425c", "summary": "Update product image carousel"},
+    {"service": "payments", "category": "policy", "planned_start_ago": "270h", "planned_duration": "1h", "duration": "15m",
+     "commit": "4cb89704ed81a29897b304ae2cd0846175e08f9d", "summary": "Allow egress to the new card network endpoint"},
+    {"service": "checkout", "category": "release", "planned_start_ago": "250h", "planned_duration": "30m", "duration": "20m",
+     "commit": "5b74b131cf9475600424b96722f2b794fe26a3dd", "summary": "Show estimated delivery date on order summary"},
+    {"service": "inventory", "category": "config", "planned_start_ago": "230h", "planned_duration": "30m", "duration": "10m",
+     "commit": "e92576b23c8b370b5358c62cee64e2ae563d72ce", "summary": "Change stock sync interval from 60s to 90s"},
+    {"service": "storefront", "category": "config", "planned_start_ago": "200h", "planned_duration": "30m", "duration": "5m",
+     "commit": "532953322fecf767ccb62cba52961e976f535e51", "summary": "Turn on new footer links"},
+    {"service": "checkout", "category": "release", "planned_start_ago": "170h", "planned_duration": "1h", "started_late": "3h", "duration": "45m",
+     "commit": "20998403a38fd70f7b2702a7c4d4cdbed1670701", "summary": "Retry address validation once on timeout"},
+    {"service": "catalog", "category": "config", "planned_start_ago": "150h", "planned_duration": "30m", "duration": "10m",
+     "commit": "3bb634270c63fade7451fe170abb171ee481c831", "summary": "Raise search result cache lifetime from 5m to 10m"},
+    {"service": "shop-postgres", "category": "policy", "planned_start_ago": "130h", "planned_duration": "1h", "duration": "20m",
+     "commit": "b2f9c82d032a84069acb507e7a0f859672659a44", "summary": "Allow the nightly backup job to reach the database"},
+    {"service": "payments", "category": "release", "planned_start_ago": "120h", "planned_duration": "1h", "duration": "50m",
+     "commit": "e5c324c82a1dbea0962587796b21c181b7f8a044", "summary": "Upgrade payment client library to 4.2.1"},
+    {"service": "inventory", "category": "release", "planned_start_ago": "96h", "planned_duration": "30m", "duration": "30m",
+     "commit": "7b9678bc4d4d880dd408679bdbc0cbec9c762128", "summary": "Log reservation IDs on stock updates"},
+    {"service": "checkout", "category": "config", "planned_start_ago": "72h", "planned_duration": "30m", "duration": "5m",
+     "commit": "b58fa1dbd8dabcdedb65afdb1c5bc2c79f8140fd", "summary": "Turn on the gift message field in the checkout form"},
+    {"service": "storefront", "category": "release", "planned_start_ago": "30h", "planned_duration": "30m", "started_late": "1h", "duration": "35m",
+     "commit": "3f624bd78a66dda5e9983f92b582cc9a77950322", "summary": "Fix typo on the returns page"},
+    {"service": "payments", "category": "policy", "planned_start_ago": "10h", "planned_duration": "1h", "duration": "20m",
+     "commit": "0b9dafb07c8a0bdf680eb6bd232fea4dfd362fdb", "summary": "Run payments containers as a non-root user"},
+    {"service": "catalog", "category": "release", "planned_start_ago": "4h", "planned_duration": "30m", "duration": "25m",
+     "commit": "f1d326517e94e27ecd672084b764124d623ade87", "summary": "Add alt text to product images"}
+  ]
+}

@@ -16,6 +16,9 @@ linters:
     - depguard    # quick direct-import guard for the hidden answer; the test also catches indirect ones
 
   settings:
+    misspell:
+      ignore-rules:
+        - busines # ServiceNow's real column is "busines_criticality"
     depguard:
       rules:
         hidden-answer:
