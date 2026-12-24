@@ -8,7 +8,7 @@ GOVULNCHECK_VERSION   := v1.11.0
 GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
 GOVULNCHECK   := bin/govulncheck-$(GOVULNCHECK_VERSION)/govulncheck
 
-.PHONY: check fmt vet lint test vuln build tools clean
+.PHONY: check fmt vet lint test vuln build dev tools clean
 
 check: fmt vet lint test vuln build
 
@@ -36,6 +36,10 @@ vuln: $(GOVULNCHECK)
 build:
 	go build ./...
 
+# Start fakesnow and both collectors on this machine. Ctrl+C stops them all.
+dev:
+	@scripts/dev.sh
+
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK)
 
 $(GOLANGCI_LINT):
@@ -44,6 +48,6 @@ $(GOLANGCI_LINT):
 $(GOVULNCHECK):
 	GOBIN=$(CURDIR)/$(dir $@) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
-# Removes only the locally installed tools.
+# Removes only the locally installed tools and what "make dev" built.
 clean:
 	rm -rf ./bin
