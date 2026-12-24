@@ -10,18 +10,22 @@ type Team struct {
 }
 
 // Service is one part of the shop, such as checkout or the database.
+//
+// Its ID is the service's name, such as "checkout", because that is what
+// Kubernetes and Prometheus know it by too. Every service ID in this package
+// is that name. It is never a ServiceNow sys_id.
 type Service struct {
-	ID         string
-	Name       string
-	Importance int // 1 is most important, 4 is least
+	ID         string // the service name used everywhere, such as "checkout"
+	Name       string // a name to show people; often the same as ID
+	Importance int    // 1 is most important, 4 is least
 	TeamID     string
 }
 
 // Dependency says that one service needs another to work:
 // From needs To.
 type Dependency struct {
-	From string // service ID
-	To   string // service ID
+	From string // service ID, such as "checkout"
+	To   string // service ID, such as "payments"
 }
 
 // ChangeKind is the kind of a change.
@@ -37,7 +41,7 @@ const (
 // Change is something someone did to a service, such as a release.
 type Change struct {
 	ID        string
-	ServiceID string
+	ServiceID string // the service name, never a ServiceNow sys_id
 	Kind      ChangeKind
 	Started   time.Time // when the work actually started
 	Finished  time.Time // when the work actually finished
@@ -48,7 +52,7 @@ type Change struct {
 // Incident is an alert that fired on a service and is being investigated.
 type Incident struct {
 	ID        string
-	ServiceID string
+	ServiceID string // the service name, never a ServiceNow sys_id
 	AlertName string
 	OpenedAt  time.Time
 }
