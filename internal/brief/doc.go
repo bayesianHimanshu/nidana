@@ -1,4 +1,4 @@
-// Package brief prints the result of an investigation: what changed, what is
-// affected, the likely cause and which team should act, each claim with the
-// evidence IDs behind it.
+// Package brief prints the result of a run as short plain text: who owns the
+// service and what changed, each with the ID of the evidence behind it. It
+// does not name a cause yet.
 package brief

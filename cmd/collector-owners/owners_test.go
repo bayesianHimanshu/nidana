@@ -92,6 +92,7 @@ func TestOwner(t *testing.T) {
 				Subject:   "Checkout",
 				Value:     tt.wantContact,
 				Time:      fixedNow,
+				End:       nil, // ownership is current
 			}
 			if e.Fact != wantFact {
 				t.Errorf("fact = %+v, want %+v", e.Fact, wantFact)

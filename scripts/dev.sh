@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Builds and starts fakesnow and both collectors, and stops all of them on
+# Ctrl+C. If one of them stops on its own, such as because its port is busy,
+# the others are stopped too. Use it through "make dev".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+go build -o bin/dev/ ./cmd/fakesnow ./cmd/collector-changes ./cmd/collector-owners
+
+pids=()
+stop_all() {
+	# A program that has already stopped cannot be stopped again; that is fine.
+	kill "${pids[@]}" 2>/dev/null || true
+	wait || true
+}
+trap stop_all EXIT       # runs however this script ends
+trap 'exit 0' INT TERM   # Ctrl+C is the normal way to end it
+
+bin/dev/fakesnow -addr 127.0.0.1:8080 & pids+=($!)
+bin/dev/collector-changes -addr 127.0.0.1:8081 -snow-url http://127.0.0.1:8080 & pids+=($!)
+bin/dev/collector-owners -addr 127.0.0.1:8082 -snow-url http://127.0.0.1:8080 & pids+=($!)
+echo "Starting fakesnow and both collectors. Press Ctrl+C to stop them."
+
+# Wait until any one of them stops. None should, before Ctrl+C.
+wait -n || true
+echo "One of the programs stopped, so the others are being stopped too." >&2
+exit 1

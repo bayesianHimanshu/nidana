@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -120,15 +121,24 @@ func TestEvidence(t *testing.T) {
 		t.Fatalf("order = %v, want newest first: %v", order, want)
 	}
 
+	// CHG3 has no work_end, so it is still in progress.
+	if end := got[0].Fact.End; end != nil {
+		t.Errorf("unfinished change has end %v, want null", end)
+	}
+
 	e := got[1]
+	wantEnd := time.Date(2026, time.December, 20, 11, 0, 0, 0, time.UTC)
 	wantFact := incident.Fact{
 		Kind:      incident.FactChange,
 		ServiceID: "checkout", // the name, not the sys_id "s1"
 		Subject:   "CHG2",
 		Value:     "release",
 		Time:      time.Date(2026, time.December, 20, 10, 0, 0, 0, time.UTC),
+		End:       &wantEnd,
 	}
-	if e.Fact != wantFact {
+	// End is a pointer, so != would compare addresses. DeepEqual compares
+	// the times they point to.
+	if !reflect.DeepEqual(e.Fact, wantFact) {
 		t.Errorf("fact = %+v, want %+v", e.Fact, wantFact)
 	}
 	if e.ID != "" || e.Collector != "changes" || !e.Observed.Equal(fixedNow) || e.Query != "change_request?sysparm_query="+wantQuery {
@@ -136,6 +146,15 @@ func TestEvidence(t *testing.T) {
 	}
 	if !strings.Contains(string(e.Raw), `"work_end":"2026-12-20 11:00:00"`) {
 		t.Errorf("raw = %s, want the source record", e.Raw)
+	}
+}
+
+// TestEndIsAlwaysSent checks the JSON itself: an unfinished change must say
+// "end":null, not leave the field out.
+func TestEndIsAlwaysSent(t *testing.T) {
+	rec := collect(t, list(checkout), list(changeRecord("CHG1", "s1", "2026-12-23 10:00:00", "")))
+	if !strings.Contains(rec.Body.String(), `"end":null`) {
+		t.Errorf("body = %s, want it to contain \"end\":null", rec.Body)
 	}
 }
 
