@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nidana
+  labels:
+    # Kubernetes refuses any pod here that does not meet the "restricted"
+    # Pod Security Standard.
+    pod-security.kubernetes.io/enforce: restricted

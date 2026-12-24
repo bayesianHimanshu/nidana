@@ -1,0 +1,6 @@
+# Leave everything out of the build, then allow only what it needs. This way a
+# new file, such as a secret, stays out unless someone adds it here.
+*
+!go.mod
+!cmd
+!internal

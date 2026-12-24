@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector-changes
+  labels:
+    app.kubernetes.io/name: collector-changes
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector-changes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector-changes
+    spec:
+      # The program never talks to Kubernetes, so give it no token to do so.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector-changes
+          image: ghcr.io/bayesianhimanshu/nidana/collector-changes:GIT_COMMIT
+          # "make load" copies the image to the nodes; there is no registry.
+          imagePullPolicy: Never
+          args:
+            - -addr=:8081
+            - -snow-url=http://fakesnow:8080 # the Service in fakesnow.yaml
+          ports:
+            - name: http
+              containerPort: 8081
+          # Not ready: the Service sends no traffic to the pod.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          # Not alive, three times in a row: the container is restarted.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: collector-changes
+  labels:
+    app.kubernetes.io/name: collector-changes
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: collector-changes
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
