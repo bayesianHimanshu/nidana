@@ -197,6 +197,9 @@ func TestErrors(t *testing.T) {
 			if !strings.Contains(body.Error.Detail, tt.wantDetail) {
 				t.Errorf("detail = %q, want it to contain %q", body.Error.Detail, tt.wantDetail)
 			}
+			if strings.Contains(rec.Body.String(), `\u003`) {
+				t.Errorf("body escapes < or >, which makes it hard to read: %s", rec.Body)
+			}
 			if tt.wantStatus == http.StatusMethodNotAllowed && rec.Header().Get("Allow") != "GET" {
 				t.Errorf("Allow header = %q, want GET", rec.Header().Get("Allow"))
 			}

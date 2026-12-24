@@ -114,7 +114,7 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 			"path", r.URL.Path,
 			"query", r.URL.RawQuery,
 			"status", rec.status,
-			"duration", time.Since(start),
+			"duration", time.Since(start).String(), // such as "1.2ms", not nanoseconds
 		)
 	})
 }

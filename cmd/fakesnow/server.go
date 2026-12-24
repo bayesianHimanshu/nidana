@@ -255,7 +255,11 @@ func (s *server) writeError(w http.ResponseWriter, status int, message, detail s
 func (s *server) writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
+	enc := json.NewEncoder(w)
+	// By default Go writes < and > as \u003c and \u003e, to be safe inside
+	// HTML. This is an API, so keep them readable.
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
 		// The status is already sent, so all we can do is log it.
 		s.log.Warn("writing response", "error", err)
 	}
