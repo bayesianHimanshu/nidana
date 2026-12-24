@@ -1,4 +1,4 @@
-// Package evidence stores every collector result for one run. Each result
-// gets its own ID, so a claim in the brief can point at exactly what supports
-// it.
+// Package evidence stores what the collectors found in one run. Each piece of
+// evidence gets its own ID, so that anything said later can point at exactly
+// what supports it. A run is saved as a folder of readable JSON files.
 package evidence

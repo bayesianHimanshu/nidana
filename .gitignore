@@ -23,3 +23,6 @@ kubeconfig
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Saved investigations (for now)
+/runs/
