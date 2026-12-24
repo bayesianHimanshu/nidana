@@ -33,3 +33,8 @@ linters:
               desc: the true cause must stay hidden from the agent
             - pkg: github.com/bayesianHimanshu/nidana/internal/score
               desc: only cmd/score may compare the brief with the truth
+
+issues:
+  # Show every linter's finding, even when two land on the same line,
+  # so a style warning can never hide a depguard error.
+  uniq-by-line: false
