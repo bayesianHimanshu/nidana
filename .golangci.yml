@@ -1,0 +1,35 @@
+# golangci-lint v2 configuration. Each linter has a one-line reason.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck    # an ignored error hides the very failures we investigate
+    - govet       # the compiler's own suspicious-code checks
+    - staticcheck # catches real bugs and deprecated APIs
+    - unused      # dead code is noise for a reviewer
+    - ineffassign # an assignment that is never read is usually a bug
+    - misspell    # typos in comments and messages look careless
+    - revive      # nudges toward idiomatic names and doc comments
+    - errorlint   # wrapped errors must be checked with errors.Is and errors.As
+    - bodyclose   # collectors call HTTP services; unclosed bodies leak
+    - depguard    # quick direct-import guard for the hidden answer; the test also catches indirect ones
+
+  settings:
+    depguard:
+      rules:
+        hidden-answer:
+          files:
+            - "$all"
+            - "!**/cmd/injector/**"
+            - "!**/cmd/score/**"
+            - "!**/internal/inject/**"
+            - "!**/internal/truth/**"
+            - "!**/internal/score/**"
+          deny:
+            - pkg: github.com/bayesianHimanshu/nidana/internal/inject
+              desc: only cmd/injector may plant faults
+            - pkg: github.com/bayesianHimanshu/nidana/internal/truth
+              desc: the true cause must stay hidden from the agent
+            - pkg: github.com/bayesianHimanshu/nidana/internal/score
+              desc: only cmd/score may compare the brief with the truth
