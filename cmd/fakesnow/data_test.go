@@ -49,6 +49,13 @@ func TestEmbeddedDataLoads(t *testing.T) {
 			}
 			ids[id] = true
 
+			// Every date is in the format that query filters rely on.
+			for _, f := range tbl.dates {
+				if !isSnowTime(r[f]) {
+					t.Errorf("%s record %d: %s = %q is not a ServiceNow date", name, i, f, r[f])
+				}
+			}
+
 			// Every reference points to a record that exists.
 			for field, target := range tbl.refs {
 				if !hasRecord(tables[target], r[field]) {
