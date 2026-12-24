@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"time"
 
 	"github.com/bayesianHimanshu/nidana/internal/incident"
@@ -79,11 +78,6 @@ func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	_, _ = fmt.Fprintln(w, "ok") // nothing useful to do if the client has gone
 }
 
-// serviceName matches the names we accept. Collectors put the name into
-// queries for other systems, so characters with a special meaning there, such
-// as ^ or a quote, are refused here for all of them.
-var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-
 // parseRequest reads and checks the parameters of /collect.
 func parseRequest(rawQuery string) (Request, error) {
 	// r.URL.Query() quietly drops parts it cannot parse; ParseQuery reports them.
@@ -101,8 +95,8 @@ func parseRequest(rawQuery string) (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
-	if !serviceName.MatchString(service) {
-		return Request{}, fmt.Errorf("service %q is not a valid name; use letters, digits, dots, dashes and underscores", service)
+	if err := incident.CheckServiceName(service); err != nil {
+		return Request{}, err
 	}
 	since, err := timeParam(params, "since")
 	if err != nil {
