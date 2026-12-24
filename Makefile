@@ -74,13 +74,9 @@ images:
 		nerdctl build -f Containerfile --build-arg PROGRAM=$$program -t $(REGISTRY)/$$program:$(COMMIT) .; \
 	done
 
-# Copy the images to each node. k8s.io is where Kubernetes looks for images.
+# Copy the images to each node and import them there.
 load:
-	@for node in $(NODES); do \
-		echo "Loading tag $(TAG) on $$node"; \
-		nerdctl save $(foreach program,$(PROGRAMS),$(REGISTRY)/$(program):$(TAG)) \
-			| multipass exec $$node -- sudo ctr -n k8s.io images import -; \
-	done
+	@scripts/load.sh "$(NODES)" $(foreach program,$(PROGRAMS),$(REGISTRY)/$(program):$(TAG))
 
 # Apply deploy/ with the real tag in place of GIT_COMMIT, then wait for each
 # program to be ready. If one is not ready in time, show why and fail.
