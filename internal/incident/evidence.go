@@ -15,11 +15,11 @@ const (
 )
 
 // Fact is one thing a collector found, in fields that plain code can compare
-// without reading any prose. What Subject, Value and Time hold depends on Kind:
+// without reading any prose. What the other fields hold depends on Kind:
 //
-//	Kind    Subject                      Value                              Time
-//	change  its number, "CHG0030008"     "release", "config" or "policy"    when the work actually started
-//	owner   the team's name, "Checkout"  on-call contact, empty if not set  when we looked it up
+//	Kind    Subject                      Value                              Time                            End
+//	change  its number, "CHG0030008"     "release", "config" or "policy"    when the work actually started  when it finished, null if still in progress
+//	owner   the team's name, "Checkout"  on-call contact, empty if not set  when we looked it up            always null: ownership is current
 type Fact struct {
 	Kind FactKind `json:"kind"`
 	// ServiceID is the service's name, such as "checkout", which Kubernetes
@@ -28,6 +28,9 @@ type Fact struct {
 	Subject   string    `json:"subject"`
 	Value     string    `json:"value"`
 	Time      time.Time `json:"time"`
+	// End is a pointer so that it can be null. It is always sent, even when
+	// null, so that "no end" can be told apart from "the sender left it out".
+	End *time.Time `json:"end"`
 }
 
 // Evidence is one Fact, together with where it came from, so that anyone can

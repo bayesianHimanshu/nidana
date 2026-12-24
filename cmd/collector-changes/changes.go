@@ -74,6 +74,11 @@ func (c *changes) Collect(ctx context.Context, req collector.Request) ([]inciden
 			continue // finished before the window; we never asked ServiceNow to leave these out
 		}
 
+		var end *time.Time // nil while the work is still in progress
+		if !ch.finished.IsZero() {
+			end = &ch.finished
+		}
+
 		evidence = append(evidence, incident.Evidence{
 			Collector: c.Name(),
 			Query:     q.String(),
@@ -84,6 +89,7 @@ func (c *changes) Collect(ctx context.Context, req collector.Request) ([]inciden
 				Subject:   ch.number,
 				Value:     ch.category,
 				Time:      ch.started,
+				End:       end,
 			},
 			Raw: raw,
 		})
