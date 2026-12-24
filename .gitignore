@@ -1,0 +1,25 @@
+# Build output and locally installed tools
+/bin/
+/dist/
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+
+# Secrets: never commit these
+.env
+.env.*
+*.kubeconfig
+kubeconfig
+*.pem
+*.key
+
+# Editors and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
