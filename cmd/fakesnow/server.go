@@ -51,7 +51,7 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, err)
 		return
 	}
-	conds, err := parseQuery(query.Get("sysparm_query"), tbl.fields)
+	conds, err := parseQuery(query.Get("sysparm_query"), tbl)
 	if err != nil {
 		s.badRequest(w, err)
 		return

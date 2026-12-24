@@ -174,6 +174,8 @@ func TestErrors(t *testing.T) {
 		{"DELETE", "DELETE", "/api/now/table/cmdb_ci_service/" + checkoutID, 405, "supports only GET"},
 		{"unsupported operator", "GET", "/api/now/table/incident" + q("sysparm_query", "number!=x"), 400, "unsupported query part"},
 		{"unknown query field", "GET", "/api/now/table/incident" + q("sysparm_query", "state=1"), 400, `unknown field "state"`},
+		{"bad date in query", "GET", "/api/now/table/change_request" + q("sysparm_query", "work_start>=yesterday"), 400, "work_start is a date field"},
+		{"bad date for an incident", "GET", "/api/now/table/incident" + q("sysparm_query", "opened_at>=yesterday"), 400, "opened_at is a date field"},
 		{"unknown fields entry", "GET", "/api/now/table/incident" + q("sysparm_fields", "number,priority"), 400, `unknown field "priority"`},
 		{"limit not a number", "GET", "/api/now/table/incident" + q("sysparm_limit", "ten"), 400, "sysparm_limit"},
 		{"limit zero", "GET", "/api/now/table/incident" + q("sysparm_limit", "0"), 400, "sysparm_limit"},

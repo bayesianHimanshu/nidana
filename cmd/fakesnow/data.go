@@ -28,6 +28,7 @@ type record map[string]string
 type table struct {
 	fields  []string          // every field the table has
 	refs    map[string]string // reference fields, each mapped to the table it points to
+	dates   []string          // date-time fields, stored in the snowTime format
 	records []record
 }
 
@@ -59,11 +60,13 @@ func newTables() map[string]*table {
 				"start_date", "end_date", "work_start", "work_end",
 				"u_git_commit", "short_description",
 			},
-			refs: map[string]string{"cmdb_ci": "cmdb_ci_service"},
+			refs:  map[string]string{"cmdb_ci": "cmdb_ci_service"},
+			dates: []string{"start_date", "end_date", "work_start", "work_end"},
 		},
 		"incident": {
 			fields: []string{"sys_id", "number", "cmdb_ci", "short_description", "opened_at"},
 			refs:   map[string]string{"cmdb_ci": "cmdb_ci_service"},
+			dates:  []string{"opened_at"},
 		},
 	}
 }
