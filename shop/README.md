@@ -87,7 +87,6 @@ The body has a code in `error`. Two codes mean we are not sure:
 | checkout | reserve stock | 1s |
 | checkout | charge | 2s |
 | checkout | release stock | 1s |
-
 | inventory | its database | 0.7s |
 | payments | its database | 1.5s |
 
