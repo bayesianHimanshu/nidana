@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"time"
 
@@ -138,14 +138,21 @@ func (c *Client) Do(ctx context.Context, timeout time.Duration, method, path str
 	}
 	req.Header.Set(web.RequestIDHeader, web.RequestID(ctx))
 
+	// Note whether we ever get a connection. Without one, the service cannot
+	// have seen the request, whatever the error says.
+	connected := false
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected = true },
+	}))
+
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return c.broken(ctx, err)
+		return c.broken(ctx, connected, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
-		return c.broken(ctx, err)
+		return c.broken(ctx, connected, err)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -170,16 +177,15 @@ func (c *Client) BadAnswer(err error) *Error {
 }
 
 // broken works out why there was no complete answer.
-func (c *Client) broken(ctx context.Context, err error) *Error {
+func (c *Client) broken(ctx context.Context, connected bool, err error) *Error {
 	e := &Error{Service: c.service, Kind: Cut, Err: err}
-	var op *net.OpError
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		e.Kind = TimedOut
-	case ctx.Err() != nil:
+	case errors.Is(ctx.Err(), context.Canceled):
 		e.Kind = Cancelled
-	case errors.As(err, &op) && op.Op == "dial":
+	case !connected:
 		e.Kind = NotSent
+	case ctx.Err() != nil:
+		e.Kind = TimedOut
 	}
 	return e
 }

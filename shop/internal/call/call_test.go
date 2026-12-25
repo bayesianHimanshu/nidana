@@ -3,6 +3,7 @@ package call
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -84,6 +85,22 @@ func TestDoWhenTheServiceIsDown(t *testing.T) {
 	}
 	if status, code, _ := err.Reply(); status != http.StatusServiceUnavailable || code != api.ServiceDown {
 		t.Errorf("Reply = %d %s, want 503 %s", status, code, api.ServiceDown)
+	}
+}
+
+// A service whose machine is gone does not refuse connections; it says nothing.
+func TestDoWhenNothingAnswersTheConnection(t *testing.T) {
+	c := newClient(t, "http://payments.example")
+	c.HTTP = &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}}
+
+	err := c.Do(t.Context(), 50*time.Millisecond, "GET", "/", nil, nil)
+	if err == nil || err.Kind != NotSent || err.MayHaveWorked() {
+		t.Fatalf("Do = %v, want an error of kind NotSent", err)
 	}
 }
 
