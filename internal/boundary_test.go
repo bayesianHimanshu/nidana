@@ -147,8 +147,10 @@ func importGraph(t *testing.T) map[string][]string {
 	}
 
 	// Guard against a test that passes because it checked nothing.
-	if _, ok := graph[module+"/internal/agent"]; !ok {
-		t.Fatalf("go list did not report %s/internal/agent; is the test running from the right folder?", module)
+	for _, pkg := range []string{module + "/internal/agent", module + "/shop/storefront"} {
+		if _, ok := graph[pkg]; !ok {
+			t.Fatalf("go list did not report %s; is the test running from the right folder?", pkg)
+		}
 	}
 	return graph
 }
