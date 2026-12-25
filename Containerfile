@@ -1,7 +1,7 @@
 # Builds one of our programs into a small image. The program is chosen with a
-# build argument, and "make images" builds all three:
+# build argument, the folder it is in, and "make images" builds all of them:
 #
-#   nerdctl build -f Containerfile --build-arg PROGRAM=fakesnow .
+#   nerdctl build -f Containerfile --build-arg PACKAGE=shop/checkout .
 
 # Stage 1: compile. Nothing in this stage ends up in the final image except
 # what we copy out of it. Use the same Go version as go.mod.
@@ -16,11 +16,11 @@ ENV GOTOOLCHAIN=local CGO_ENABLED=0
 WORKDIR /src
 COPY . .
 
-ARG PROGRAM
-# If PROGRAM is not set, stop here with a clear message.
+ARG PACKAGE
+# If PACKAGE is not set, stop here with a clear message.
 # The cache mount keeps Go's build cache between builds. It is not in the image.
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -o /out/program "./cmd/${PROGRAM:?set it with --build-arg PROGRAM=<name>}"
+    go build -trimpath -o /out/program "./${PACKAGE:?set it with --build-arg PACKAGE=<folder>}"
 
 # Stage 2: the image we run. It has CA certificates and time zones, but no
 # shell and no package manager. It has no version number, only this tag.

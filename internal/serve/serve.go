@@ -70,18 +70,32 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// logRequests logs one line for every request, after it is answered.
+// requestIDHeader names the request a response belongs to. Programs that use
+// request IDs set it on their responses.
+const requestIDHeader = "X-Request-ID"
+
+// logRequests logs one line for every request, after it is answered. It skips
+// health checks that succeed: Kubernetes sends several a minute, and they
+// would bury the lines that matter.
 func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		log.Info("request",
+		if r.URL.Path == "/healthz" && rec.status < 400 {
+			return
+		}
+
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"query", r.URL.RawQuery,
 			"status", rec.status,
 			"duration", time.Since(start).String(), // such as "1.2ms", not nanoseconds
-		)
+		}
+		if id := w.Header().Get(requestIDHeader); id != "" {
+			attrs = append(attrs, "request_id", id)
+		}
+		log.Info("request", attrs...)
 	})
 }

@@ -41,33 +41,44 @@ E1, E2 and E3 are pieces of evidence. The folder has the full record behind
 each one in `evidence.json`, and `run.json` says what was asked and what could
 not be checked. Flags go before the service name.
 
+## The shop
+
+The made-up shop that Nidana will investigate is five small services. Start
+them with `make dev-shop`; it can run beside `make dev`. See
+[shop/README.md](shop/README.md).
+
 ## Run it on Kubernetes
 
-This runs the same three programs in a namespace called `nidana`. You need
-nerdctl with BuildKit, kubectl, and a cluster whose workers are Multipass VMs
-called `w1` and `w2`. There is no registry: the images are copied to the VMs.
+This runs fakesnow and the two collectors in a namespace called `nidana`, and
+the shop in a namespace called `shop`. You need nerdctl with BuildKit, kubectl,
+and a cluster whose workers are Multipass VMs called `w1` and `w2`. There is no
+registry: the images are copied to the VMs.
 
 ```
-make images    # build the three images, tagged with the current commit
-make load      # copy them to w1 and w2
-make deploy    # apply deploy/ and wait until all three are ready
-make forward   # reach both collectors from this machine; Ctrl+C stops
+make images        # build all eight images, tagged with the current commit
+make load          # copy them to w1 and w2
+make deploy        # deploy Nidana and wait until it is ready
+make deploy-shop   # the same for the shop
+make forward       # reach both collectors from this machine; Ctrl+C stops
+make forward-shop  # reach the shop at http://127.0.0.1:8090; Ctrl+C stops
 ```
 
 While `make forward` runs, `nidana investigate` works as above, in another
-terminal. Stop `make dev` first, because both use ports 8081 and 8082.
+terminal. Stop `make dev` first, because both use ports 8081 and 8082. For
+the same reason, stop `make dev-shop` before `make forward-shop`.
 
 - `make images` refuses to run with uncommitted changes, so a tag always
   matches its code.
-- `make load` and `make deploy` use the current commit as the tag. If you have
-  committed since you built, run all three again, or name the older tag:
+- `make load` and both deploy targets use the current commit as the tag. If you
+  have committed since you built, build and load again, or name the older tag:
   `make deploy TAG=<commit>`.
 - The cluster is always the one in `~/.kube/nidana.conf`. To use another file:
   `make deploy KUBECONFIG_FILE=<file>`.
 - `make undeploy` deletes the `nidana` namespace and everything in it.
+  `make undeploy-shop` does the same for the `shop` namespace.
 
 If a pod shows `ErrImageNeverPull`, the image with that tag is not on the node
-the pod runs on. `make deploy` prints the tag. Run `make load` for that tag,
+the pod runs on. The deploy targets print the tag. Run `make load` for that tag,
 and the pod starts by itself soon after.
 
 fakesnow works out its dates when it starts, so after a few days its "recent"

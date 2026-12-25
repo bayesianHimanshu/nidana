@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Forwards both collectors from the cluster to this machine, on the ports
-# "nidana investigate" uses by default. Ctrl+C stops both. If one of them stops
-# on its own, the other is stopped too. Use it through "make forward".
+# Forwards services in the cluster to the same ports on this machine. Ctrl+C
+# stops all of them. If one stops on its own, the others are stopped too. Use
+# it through "make forward" or "make forward-shop".
 #
-# Usage: scripts/forward.sh <kubeconfig>
+# Usage: scripts/forward.sh <kubeconfig> <namespace> <service>:<port>...
 set -euo pipefail
 
-kubeconfig=${1:?usage: scripts/forward.sh <kubeconfig>}
+if [ $# -lt 3 ]; then
+	echo "usage: scripts/forward.sh <kubeconfig> <namespace> <service>:<port>..." >&2
+	exit 1
+fi
+kubeconfig=$1 namespace=$2
+shift 2 # what is left in "$@" is the services
 
 pids=()
 stop_all() {
@@ -17,11 +22,13 @@ stop_all() {
 trap stop_all EXIT       # runs however this script ends
 trap 'exit 0' INT TERM   # Ctrl+C is the normal way to end it
 
-kubectl --kubeconfig "$kubeconfig" -n nidana port-forward --address 127.0.0.1 service/collector-changes 8081:8081 & pids+=($!)
-kubectl --kubeconfig "$kubeconfig" -n nidana port-forward --address 127.0.0.1 service/collector-owners 8082:8082 & pids+=($!)
-echo "Forwarding both collectors. Press Ctrl+C to stop."
+for item in "$@"; do
+	service=${item%%:*} port=${item##*:}
+	kubectl --kubeconfig "$kubeconfig" -n "$namespace" port-forward --address 127.0.0.1 "service/$service" "$port:$port" & pids+=($!)
+done
+echo "Forwarding from namespace $namespace: $*. Press Ctrl+C to stop."
 
-# Wait until either one stops. Neither should, before Ctrl+C.
+# Wait until any of them stops. None should, before Ctrl+C.
 wait -n || true
-echo "One of the port-forwards stopped, so the other is being stopped too." >&2
+echo "A port-forward stopped, so everything is being stopped." >&2
 exit 1

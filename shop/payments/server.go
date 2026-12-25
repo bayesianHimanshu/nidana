@@ -1,0 +1,68 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/bayesianHimanshu/nidana/shop/internal/api"
+	"github.com/bayesianHimanshu/nidana/shop/internal/web"
+)
+
+// maxAmountCents is the largest possible order.
+const maxAmountCents = api.MaxQuantity * api.MaxPriceCents
+
+// server charges orders. It never logs a payment token.
+type server struct {
+	ledger *ledger
+	log    *slog.Logger
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /charges", s.handleCharge)
+	mux.HandleFunc("GET /healthz", web.Health)
+	return web.KeepRequestID(mux)
+}
+
+func (s *server) handleCharge(w http.ResponseWriter, r *http.Request) {
+	var req api.ChargeRequest
+	err := web.ReadJSON(w, r, &req)
+	if err == nil {
+		// errors.Join returns nil if every check does.
+		err = errors.Join(
+			api.CheckID("order_id", req.OrderID),
+			api.CheckToken(req.PaymentToken),
+			checkAmount(req.AmountCents),
+		)
+	}
+	if err != nil {
+		web.WriteError(w, s.log, http.StatusBadRequest, api.BadRequest, err.Error())
+		return
+	}
+
+	log := s.log.With("request_id", web.RequestID(r.Context()), "order_id", req.OrderID, "amount_cents", req.AmountCents)
+	charge, isNew, err := s.ledger.charge(req.OrderID, req.AmountCents, req.PaymentToken)
+	switch {
+	case errors.Is(err, errDeclined):
+		log.Warn("payment declined")
+		web.WriteError(w, log, http.StatusPaymentRequired, api.PaymentDeclined, err.Error())
+	case err != nil:
+		log.Warn("not charged", "error", err)
+		web.WriteError(w, log, http.StatusConflict, api.Conflict, err.Error())
+	case !isNew:
+		log.Info("already charged", "charge_id", charge.ChargeID)
+		web.WriteJSON(w, log, http.StatusOK, charge)
+	default:
+		log.Info("charged", "charge_id", charge.ChargeID)
+		web.WriteJSON(w, log, http.StatusCreated, charge)
+	}
+}
+
+func checkAmount(cents int64) error {
+	if cents < 1 || cents > maxAmountCents {
+		return fmt.Errorf("amount_cents must be from 1 to %d", int64(maxAmountCents))
+	}
+	return nil
+}
