@@ -29,7 +29,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev images load deploy forward undeploy tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy forward undeploy tools clean
 
 check: fmt vet lint test vuln build
 
@@ -60,6 +60,10 @@ build:
 # Start fakesnow and both collectors on this machine. Ctrl+C stops them all.
 dev:
 	@scripts/dev.sh
+
+# Start the shop on this machine. It can run beside "make dev".
+dev-shop:
+	@scripts/dev-shop.sh
 
 # Build an image of each program, tagged with the current commit. Refuse if
 # there are uncommitted or untracked files, so a tag always matches its code.
@@ -109,6 +113,6 @@ $(GOLANGCI_LINT):
 $(GOVULNCHECK):
 	GOBIN=$(CURDIR)/$(dir $@) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
-# Removes only the locally installed tools and what "make dev" built.
+# Removes only the locally installed tools and what "make dev" and "make dev-shop" built.
 clean:
 	rm -rf ./bin
