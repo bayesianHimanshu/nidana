@@ -13,8 +13,12 @@ GOVULNCHECK   := bin/govulncheck-$(GOVULNCHECK_VERSION)/govulncheck
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
-# The programs we put in containers. Each has a file in deploy/ too.
-PROGRAMS := fakesnow collector-changes collector-owners
+# The programs we put in containers. Nidana's are in cmd/, and each has a file
+# in deploy/. The shop's are in shop/, and each has a file in shop/deploy/.
+NIDANA_PROGRAMS := fakesnow collector-changes collector-owners
+SHOP_PROGRAMS   := storefront catalog checkout payments inventory
+PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS))
+
 REGISTRY := ghcr.io/bayesianhimanshu/nidana
 COMMIT   := $(shell git rev-parse --short HEAD)
 
@@ -29,7 +33,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy forward undeploy tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy deploy-shop forward forward-shop undeploy undeploy-shop tools clean
 
 check: fmt vet lint test vuln build
 
@@ -73,37 +77,38 @@ images:
 		git status --short; \
 		exit 1; \
 	fi
-	@for program in $(PROGRAMS); do \
-		echo "Building $(REGISTRY)/$$program:$(COMMIT)"; \
-		nerdctl build -f Containerfile --build-arg PROGRAM=$$program -t $(REGISTRY)/$$program:$(COMMIT) .; \
+	@for package in $(PACKAGES); do \
+		image=$(REGISTRY)/$$(basename $$package):$(COMMIT); \
+		echo "Building $$image"; \
+		nerdctl build -f Containerfile --build-arg PACKAGE=$$package -t $$image .; \
 	done
 
 # Copy the images to each node and import them there.
 load:
-	@scripts/load.sh "$(NODES)" $(foreach program,$(PROGRAMS),$(REGISTRY)/$(program):$(TAG))
+	@scripts/load.sh "$(NODES)" $(foreach program,$(NIDANA_PROGRAMS) $(SHOP_PROGRAMS),$(REGISTRY)/$(program):$(TAG))
 
-# Apply deploy/ with the real tag in place of GIT_COMMIT, then wait for each
-# program to be ready. If one is not ready in time, show why and fail.
+# Deploy Nidana, or the shop. Each has its own namespace, and these targets
+# never touch the other one.
 deploy:
-	@echo "Deploying tag $(TAG)"
-	kubectl kustomize deploy | sed 's/:GIT_COMMIT$$/:$(TAG)/' | $(KUBECTL) apply -f -
-	@for program in $(PROGRAMS); do \
-		$(KUBECTL) -n nidana rollout status deployment/$$program --timeout=120s || { \
-			echo; echo "$$program is not ready. Pods in nidana:"; \
-			$(KUBECTL) -n nidana get pods -o wide; \
-			echo; echo "Recent events in nidana, newest last:"; \
-			$(KUBECTL) -n nidana events | tail -n 20; \
-			exit 1; \
-		}; \
-	done
+	@scripts/deploy.sh $(KUBECONFIG_FILE) nidana deploy $(TAG) $(NIDANA_PROGRAMS)
+
+deploy-shop:
+	@scripts/deploy.sh $(KUBECONFIG_FILE) shop shop/deploy $(TAG) $(SHOP_PROGRAMS)
 
 # Make both collectors in the cluster reachable from this machine.
 forward:
-	@scripts/forward.sh $(KUBECONFIG_FILE)
+	@scripts/forward.sh $(KUBECONFIG_FILE) nidana collector-changes:8081 collector-owners:8082
 
-# Delete the nidana namespace and everything in it, and nothing else.
+# The same for the shop's storefront. "make dev-shop" uses the same port.
+forward-shop:
+	@scripts/forward.sh $(KUBECONFIG_FILE) shop storefront:8090
+
+# Delete one namespace and everything in it, and nothing else.
 undeploy:
 	$(KUBECTL) delete namespace nidana --ignore-not-found
+
+undeploy-shop:
+	$(KUBECTL) delete namespace shop --ignore-not-found
 
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK)
 

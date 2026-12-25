@@ -1,0 +1,15 @@
+# Lists what to deploy. Use "make deploy-shop", which also replaces GIT_COMMIT in
+# the image names with a real tag. Without that, no pod can start.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Put everything in this namespace.
+namespace: shop
+
+resources:
+  - namespace.yaml
+  - storefront.yaml
+  - catalog.yaml
+  - checkout.yaml
+  - payments.yaml
+  - inventory.yaml

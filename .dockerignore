@@ -4,3 +4,8 @@
 !go.mod
 !cmd
 !internal
+!shop
+
+# Only code goes into a build, and these are not code.
+shop/deploy
+shop/README.md
