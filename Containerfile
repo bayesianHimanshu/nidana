@@ -18,8 +18,10 @@ COPY . .
 
 ARG PACKAGE
 # If PACKAGE is not set, stop here with a clear message.
-# The cache mount keeps Go's build cache between builds. It is not in the image.
+# The cache mounts keep Go's build cache and the downloaded modules between
+# builds. They are not in the image. Go checks each module against go.sum.
 RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -o /out/program "./${PACKAGE:?set it with --build-arg PACKAGE=<folder>}"
 
 # Stage 2: the image we run. It has CA certificates and time zones, but no

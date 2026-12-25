@@ -75,14 +75,14 @@ func (r *statusRecorder) WriteHeader(code int) {
 const requestIDHeader = "X-Request-ID"
 
 // logRequests logs one line for every request, after it is answered. It skips
-// health checks that succeed: Kubernetes sends several a minute, and they
-// would bury the lines that matter.
+// health and readiness checks that succeed: Kubernetes sends several a minute,
+// and they would bury the lines that matter.
 func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if r.URL.Path == "/healthz" && rec.status < 400 {
+		if (r.URL.Path == "/healthz" || r.URL.Path == "/readyz") && rec.status < 400 {
 			return
 		}
 
