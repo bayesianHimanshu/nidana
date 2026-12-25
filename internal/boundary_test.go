@@ -40,6 +40,8 @@ func mayNotDepend(owner, target string) string {
 		return "shop code may use only internal/serve and other shop code"
 	case !inShop(owner) && inShop(target):
 		return "only shop code may use shop code"
+	case inModule(owner) && !inShop(owner) && strings.HasPrefix(target, "github.com/jackc/"):
+		return "only shop code may use the Postgres driver"
 	}
 	return ""
 }
@@ -67,6 +69,7 @@ func TestViolations(t *testing.T) {
 		snow     = module + "/internal/snow"
 		checkout = module + "/shop/checkout"
 		web      = module + "/shop/internal/web"
+		pgx      = "github.com/jackc/pgx/v5"
 	)
 	tests := []struct {
 		name  string
@@ -82,6 +85,10 @@ func TestViolations(t *testing.T) {
 		{"Nidana uses shop code through another package", map[string][]string{nidana: {"example.com/x"}, "example.com/x": {web}}, 1},
 		{"the injector uses the hidden answer", map[string][]string{injector: {inject}}, 0},
 		{"the injector uses shop code", map[string][]string{injector: {web}}, 1},
+		{"shop uses the Postgres driver", map[string][]string{checkout: {pgx}}, 0},
+		{"Nidana uses the Postgres driver", map[string][]string{nidana: {pgx}}, 1},
+		{"Nidana uses the Postgres driver through another package", map[string][]string{snow: {"example.com/x"}, "example.com/x": {pgx + "/pgxpool"}}, 1},
+		{"serve uses the Postgres driver, and the shop uses serve", map[string][]string{checkout: {serve}, serve: {pgx}}, 1},
 		{"Nidana uses the hidden answer", map[string][]string{nidana: {snow}, snow: {inject}}, 2},
 	}
 	for _, tt := range tests {
