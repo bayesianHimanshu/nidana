@@ -67,7 +67,8 @@ build:
 dev:
 	@scripts/dev.sh
 
-# Start the shop on this machine. It can run beside "make dev".
+# Start the shop on this machine, with a Postgres in a container. It can run
+# beside "make dev" and "make check".
 dev-shop:
 	@scripts/dev-shop.sh
 
