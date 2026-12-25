@@ -20,3 +20,12 @@ const (
 	Catalog  = 1 * time.Second
 	Checkout = 5 * time.Second
 )
+
+// How long inventory and payments give their database for one request, from
+// waiting for a free connection to the end of the commit. They must be shorter
+// than checkout's waits above. Otherwise checkout gives up first, and never
+// hears whether anything was done.
+const (
+	StockDB  = 700 * time.Millisecond // for a reserve or a release
+	ChargeDB = 1500 * time.Millisecond
+)

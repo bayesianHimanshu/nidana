@@ -14,3 +14,13 @@ func TestCallersWaitLongerThanTheServicesTheyCall(t *testing.T) {
 		t.Errorf("storefront may take %s, but must answer within %s", worst, writeTimeout)
 	}
 }
+
+func TestServicesGiveUpOnTheirDatabaseBeforeTheirCallerDoes(t *testing.T) {
+	const margin = 200 * time.Millisecond // to send the answer
+	if shortest := min(Reserve, Release); StockDB+margin > shortest {
+		t.Errorf("inventory gives its database %s, but checkout waits only %s", StockDB, shortest)
+	}
+	if ChargeDB+margin > Charge {
+		t.Errorf("payments gives its database %s, but checkout waits only %s", ChargeDB, Charge)
+	}
+}

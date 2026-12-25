@@ -6,10 +6,12 @@ import (
 	"net/http"
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
+	"github.com/bayesianHimanshu/nidana/shop/internal/database"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
 type server struct {
+	db    *database.DB
 	stock *stock
 	log   *slog.Logger
 }
@@ -19,6 +21,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /reservations", s.handleReserve)
 	mux.HandleFunc("DELETE /reservations/{order_id}", s.handleRelease)
 	mux.HandleFunc("GET /healthz", web.Health)
+	mux.HandleFunc("GET /readyz", s.db.Ready)
 	return web.KeepRequestID(mux)
 }
 
@@ -40,7 +43,14 @@ func (s *server) handleReserve(w http.ResponseWriter, r *http.Request) {
 
 	log := s.log.With("request_id", web.RequestID(r.Context()), "order_id", req.OrderID,
 		"product_id", req.ProductID, "quantity", req.Quantity)
-	left, err := s.stock.reserve(req.OrderID, req.ProductID, req.Quantity)
+	left, err := s.stock.reserve(r.Context(), req.OrderID, req.ProductID, req.Quantity)
+	var failed *database.Error
+	if errors.As(err, &failed) {
+		failed.Log(log)
+		status, code, message := failed.Reply()
+		web.WriteError(w, log, status, code, message)
+		return
+	}
 	if err != nil {
 		log.Warn("stock not reserved", "left", left, "error", err)
 	}
@@ -63,8 +73,16 @@ func (s *server) handleRelease(w http.ResponseWriter, r *http.Request) {
 		web.WriteError(w, s.log, http.StatusBadRequest, api.BadRequest, err.Error())
 		return
 	}
-	released := s.stock.release(orderID)
-	s.log.Info("stock released", "request_id", web.RequestID(r.Context()), "order_id", orderID,
-		"product_id", released.product, "quantity", released.quantity)
+	log := s.log.With("request_id", web.RequestID(r.Context()), "order_id", orderID)
+
+	released, err := s.stock.release(r.Context(), orderID)
+	var failed *database.Error
+	if errors.As(err, &failed) {
+		failed.Log(log)
+		status, code, message := failed.Reply()
+		web.WriteError(w, log, status, code, message)
+		return
+	}
+	log.Info("stock released", "product_id", released.product, "quantity", released.quantity)
 	w.WriteHeader(http.StatusNoContent)
 }
