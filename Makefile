@@ -33,7 +33,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy deploy-shop forward forward-shop undeploy undeploy-shop tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy deploy-shop forward forward-shop undeploy undeploy-shop shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -90,10 +90,16 @@ load:
 # Deploy Nidana, or the shop. Each has its own namespace, and these targets
 # never touch the other one.
 deploy:
-	@scripts/deploy.sh $(KUBECONFIG_FILE) nidana deploy $(TAG) $(NIDANA_PROGRAMS)
+	@scripts/deploy.sh $(KUBECONFIG_FILE) nidana deploy $(TAG) $(addprefix deployment/,$(NIDANA_PROGRAMS))
 
 deploy-shop:
-	@scripts/deploy.sh $(KUBECONFIG_FILE) shop shop/deploy $(TAG) $(SHOP_PROGRAMS)
+	@scripts/shop-secret.sh check $(KUBECONFIG_FILE)
+	@scripts/deploy.sh $(KUBECONFIG_FILE) shop shop/deploy $(TAG) statefulset/shop-postgres $(addprefix deployment/,$(SHOP_PROGRAMS))
+
+# Make up the passwords for the shop's Postgres and store them in the cluster.
+# Run it once, before the first "make deploy-shop".
+shop-secret:
+	@scripts/shop-secret.sh create $(KUBECONFIG_FILE)
 
 # Make both collectors in the cluster reachable from this machine.
 forward:
@@ -107,7 +113,9 @@ forward-shop:
 undeploy:
 	$(KUBECTL) delete namespace nidana --ignore-not-found
 
+# For the shop, that includes the database, with all stock and charges.
 undeploy-shop:
+	@echo "This also deletes the shop's database: all stock, reservations and charges, and the passwords."
 	$(KUBECTL) delete namespace shop --ignore-not-found
 
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK)
