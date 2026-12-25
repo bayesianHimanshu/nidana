@@ -153,12 +153,27 @@ func TestOrderNotPlaced(t *testing.T) {
 		{"inventory too slow", func(sh *shop) {
 			sh.onReserve, sh.reserveTimeout = tooSlow, short
 		}, http.StatusGatewayTimeout, api.ServiceSlow, []string{"reserve", "release"}, false},
+		{"inventory has no database", func(sh *shop) {
+			sh.onReserve = answer(http.StatusServiceUnavailable, `{"error":"service_down"}`)
+		}, http.StatusServiceUnavailable, api.ServiceDown, []string{"reserve"}, false},
+		{"inventory does not know if it reserved", func(sh *shop) {
+			sh.onReserve = answer(http.StatusInternalServerError, `{"error":"service_error"}`)
+		}, http.StatusBadGateway, api.ServiceError, []string{"reserve", "release"}, false},
 		{"payment declined", func(sh *shop) {
 			sh.onCharge = answer(http.StatusPaymentRequired, `{"error":"payment_declined"}`)
 		}, http.StatusPaymentRequired, api.PaymentDeclined, []string{"reserve", "charge", "release"}, false},
 		{"payments refuses the charge", func(sh *shop) {
 			sh.onCharge = answer(http.StatusBadRequest, `{"error":"bad_request"}`)
 		}, http.StatusBadGateway, api.ServiceError, []string{"reserve", "charge", "release"}, false},
+		{"payments has no database", func(sh *shop) {
+			sh.onCharge = answer(http.StatusServiceUnavailable, `{"error":"service_down"}`)
+		}, http.StatusServiceUnavailable, api.ServiceDown, []string{"reserve", "charge", "release"}, false},
+		{"payments does not know if it charged", func(sh *shop) {
+			sh.onCharge = answer(http.StatusInternalServerError, `{"error":"payment_unknown"}`)
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		{"payments answers 503 without saying why", func(sh *shop) {
+			sh.onCharge = answer(http.StatusServiceUnavailable, "")
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
 		{"payments too slow", func(sh *shop) {
 			sh.onCharge, sh.chargeTimeout = tooSlow, short
 		}, http.StatusGatewayTimeout, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},

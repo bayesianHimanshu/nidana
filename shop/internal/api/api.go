@@ -28,7 +28,7 @@ const (
 	PaymentDeclined = "payment_declined"
 	PaymentUnknown  = "payment_unknown" // no order, but the customer may have been charged
 	OrderUnknown    = "order_unknown"   // the order may or may not have been placed
-	ServiceDown     = "service_down"
+	ServiceDown     = "service_down"    // with 503, a promise: what you asked for was not done
 	ServiceSlow     = "service_slow"
 	ServiceError    = "service_error" // a service gave an answer we did not expect
 	ClientGone      = "client_gone"

@@ -91,20 +91,33 @@ func (e *Error) Answered(status int, code string) bool {
 	return e.Kind == Refused && e.Status == status && e.Answer.Code == code
 }
 
+// NothingDone reports whether the service itself says it is down and changed
+// nothing, such as when it cannot reach its database.
+func (e *Error) NothingDone() bool {
+	return e.Answered(http.StatusServiceUnavailable, api.ServiceDown)
+}
+
 // MayHaveWorked reports whether the service may have done what we asked, even
 // though the call failed. It is false only when we are sure it did not.
 func (e *Error) MayHaveWorked() bool {
-	return e.Kind != NotSent && (e.Kind != Refused || e.Status >= 500)
+	switch e.Kind {
+	case NotSent:
+		return false
+	case Refused:
+		return e.Status >= 500 && !e.NothingDone()
+	default:
+		return true
+	}
 }
 
 // Reply returns the status, code and message to give whoever called us.
 func (e *Error) Reply() (status int, code, message string) {
-	switch e.Kind {
-	case NotSent:
+	switch {
+	case e.Kind == NotSent, e.NothingDone():
 		return http.StatusServiceUnavailable, api.ServiceDown, "part of the shop is down; please try again later"
-	case TimedOut:
+	case e.Kind == TimedOut:
 		return http.StatusGatewayTimeout, api.ServiceSlow, "part of the shop is too slow; please try again later"
-	case Cancelled:
+	case e.Kind == Cancelled:
 		return StatusClientGone, api.ClientGone, "the request was cancelled"
 	default:
 		return http.StatusBadGateway, api.ServiceError, "part of the shop is not working; please try again later"
