@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
@@ -56,13 +57,15 @@ func newShop(t *testing.T) *shop {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
+	m := metrics.New()
 	sh.server = &server{
 		inventory:      newClient(t, "inventory", srv.URL),
 		payments:       newClient(t, "payments", srv.URL),
 		reserveTimeout: 5 * time.Second,
 		chargeTimeout:  5 * time.Second,
 		releaseTimeout: 5 * time.Second,
-		metrics:        metrics.New(),
+		metrics:        m,
+		orders:         newOrderCounter(m.Registry),
 		log:            slog.New(slog.NewJSONHandler(&sh.logs, nil)),
 	}
 	return sh
@@ -89,6 +92,24 @@ func (sh *shop) wantCalls(t *testing.T, want ...string) {
 	defer sh.mu.Unlock()
 	if !slices.Equal(sh.calls, want) {
 		t.Errorf("calls = %q, want %q", sh.calls, want)
+	}
+}
+
+// wantCounted checks that one order was counted, with this outcome, and that
+// every other outcome is there with 0.
+func (sh *shop) wantCounted(t *testing.T, want outcome) {
+	t.Helper()
+	for _, o := range []outcome{placed, invalid, outOfStock, declined, chargeUnknown, customerLeft, failed} {
+		n := 0.0
+		if o == want {
+			n = 1
+		}
+		if got := testutil.ToFloat64(sh.orders.WithLabelValues(string(o))); got != n {
+			t.Errorf("%v orders counted as %q, want %v", got, o, n)
+		}
+	}
+	if n := testutil.CollectAndCount(sh.orders); n != 7 {
+		t.Errorf("%d outcomes, want 7", n)
 	}
 }
 
@@ -136,6 +157,7 @@ func TestOrderPlaced(t *testing.T) {
 		t.Errorf("order = %+v, want an ID and a total of 2900", order)
 	}
 	sh.wantCalls(t, "reserve", "charge")
+	sh.wantCounted(t, placed)
 }
 
 func TestOrderNotPlaced(t *testing.T) {
@@ -146,50 +168,51 @@ func TestOrderNotPlaced(t *testing.T) {
 		status  int
 		code    string
 		calls   []string
+		counted outcome
 		isError bool // someone has to act on it, so it must be logged as an ERROR
 	}{
 		{"out of stock", func(sh *shop) {
 			sh.onReserve = answer(http.StatusConflict, `{"error":"out_of_stock"}`)
-		}, http.StatusConflict, api.OutOfStock, []string{"reserve"}, false},
+		}, http.StatusConflict, api.OutOfStock, []string{"reserve"}, outOfStock, false},
 		{"inventory does not know the product", func(sh *shop) {
 			sh.onReserve = answer(http.StatusNotFound, `{"error":"unknown_product"}`)
-		}, http.StatusBadGateway, api.ServiceError, []string{"reserve"}, false},
+		}, http.StatusBadGateway, api.ServiceError, []string{"reserve"}, failed, false},
 		{"inventory too slow", func(sh *shop) {
 			sh.onReserve, sh.reserveTimeout = tooSlow, short
-		}, http.StatusGatewayTimeout, api.ServiceSlow, []string{"reserve", "release"}, false},
+		}, http.StatusGatewayTimeout, api.ServiceSlow, []string{"reserve", "release"}, failed, false},
 		{"inventory has no database", func(sh *shop) {
 			sh.onReserve = answer(http.StatusServiceUnavailable, `{"error":"service_down"}`)
-		}, http.StatusServiceUnavailable, api.ServiceDown, []string{"reserve"}, false},
+		}, http.StatusServiceUnavailable, api.ServiceDown, []string{"reserve"}, failed, false},
 		{"inventory does not know if it reserved", func(sh *shop) {
 			sh.onReserve = answer(http.StatusInternalServerError, `{"error":"service_error"}`)
-		}, http.StatusBadGateway, api.ServiceError, []string{"reserve", "release"}, false},
+		}, http.StatusBadGateway, api.ServiceError, []string{"reserve", "release"}, failed, false},
 		{"payment declined", func(sh *shop) {
 			sh.onCharge = answer(http.StatusPaymentRequired, `{"error":"payment_declined"}`)
-		}, http.StatusPaymentRequired, api.PaymentDeclined, []string{"reserve", "charge", "release"}, false},
+		}, http.StatusPaymentRequired, api.PaymentDeclined, []string{"reserve", "charge", "release"}, declined, false},
 		{"payments refuses the charge", func(sh *shop) {
 			sh.onCharge = answer(http.StatusBadRequest, `{"error":"bad_request"}`)
-		}, http.StatusBadGateway, api.ServiceError, []string{"reserve", "charge", "release"}, false},
+		}, http.StatusBadGateway, api.ServiceError, []string{"reserve", "charge", "release"}, failed, false},
 		{"payments has no database", func(sh *shop) {
 			sh.onCharge = answer(http.StatusServiceUnavailable, `{"error":"service_down"}`)
-		}, http.StatusServiceUnavailable, api.ServiceDown, []string{"reserve", "charge", "release"}, false},
+		}, http.StatusServiceUnavailable, api.ServiceDown, []string{"reserve", "charge", "release"}, failed, false},
 		{"payments does not know if it charged", func(sh *shop) {
 			sh.onCharge = answer(http.StatusInternalServerError, `{"error":"payment_unknown"}`)
-		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, chargeUnknown, true},
 		{"payments answers 503 without saying why", func(sh *shop) {
 			sh.onCharge = answer(http.StatusServiceUnavailable, "")
-		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, chargeUnknown, true},
 		{"payments too slow", func(sh *shop) {
 			sh.onCharge, sh.chargeTimeout = tooSlow, short
-		}, http.StatusGatewayTimeout, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		}, http.StatusGatewayTimeout, api.PaymentUnknown, []string{"reserve", "charge", "release"}, chargeUnknown, true},
 		{"payments cut off", func(sh *shop) {
 			sh.onCharge = func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
-		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, chargeUnknown, true},
 		{"payments breaks", func(sh *shop) {
 			sh.onCharge = answer(http.StatusInternalServerError, "")
-		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, chargeUnknown, true},
 		{"payments confirms another charge", func(sh *shop) {
 			sh.onCharge = answer(http.StatusCreated, `{"charge_id":"ch_1","order_id":"other","amount_cents":1}`)
-		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, true},
+		}, http.StatusBadGateway, api.PaymentUnknown, []string{"reserve", "charge", "release"}, chargeUnknown, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,6 +223,7 @@ func TestOrderNotPlaced(t *testing.T) {
 				t.Errorf("got %d %s, want %d %s", w.Code, code, tt.status, tt.code)
 			}
 			sh.wantCalls(t, tt.calls...)
+			sh.wantCounted(t, tt.counted)
 			if isError := strings.Contains(sh.logs.String(), `"level":"ERROR"`); isError != tt.isError {
 				t.Errorf("logged an ERROR = %v, want %v:\n%s", isError, tt.isError, &sh.logs)
 			}
@@ -321,6 +345,7 @@ func TestCustomerLeavesDuringTheReserve(t *testing.T) {
 	c.leave()
 	c.finish()
 	sh.wantCalls(t, "reserve", "release") // and no charge
+	sh.wantCounted(t, customerLeft)
 }
 
 // leaveAfter cancels a request's context as soon as an answer has arrived
@@ -353,6 +378,7 @@ func TestCustomerLeavesBetweenReserveAndCharge(t *testing.T) {
 		t.Errorf("got %d, want %d", w.Code, call.StatusClientGone)
 	}
 	sh.wantCalls(t, "reserve", "release") // and no charge
+	sh.wantCounted(t, customerLeft)
 }
 
 func TestBadOrders(t *testing.T) {
@@ -370,6 +396,7 @@ func TestBadOrders(t *testing.T) {
 				t.Errorf("got %d %s, want 400 %s", w.Code, code, api.BadRequest)
 			}
 			sh.wantCalls(t) // none
+			sh.wantCounted(t, invalid)
 		})
 	}
 }

@@ -58,6 +58,7 @@ func run(ctx context.Context, log *slog.Logger, addr, inventoryURL, paymentsURL 
 		chargeTimeout:  timeout.Charge,
 		releaseTimeout: timeout.Release,
 		metrics:        m,
+		orders:         newOrderCounter(m.Registry),
 		log:            log,
 	}
 	return serve.Run(ctx, log, "checkout", addr, s.routes(), "inventory_url", inventoryURL, "payments_url", paymentsURL)
