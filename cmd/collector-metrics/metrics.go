@@ -27,7 +27,8 @@ type metrics struct {
 
 func (m *metrics) Name() string { return "metrics" }
 
-// Collect returns the state of req.Service at req.Until.
+// Collect returns the state of req.Service at req.Until, and its numbers for the
+// 5 minutes before that, next to what they usually are since req.Since.
 //
 // A service that Prometheus has seen in the last 7 days but that is silent or
 // gone now is an answer, not an error.
@@ -48,6 +49,9 @@ func (m *metrics) Collect(ctx context.Context, req collector.Request) ([]inciden
 		return nil, err
 	}
 	if err := r.addStates(); err != nil {
+		return nil, err
+	}
+	if err := r.addNumbers(); err != nil {
 		return nil, err
 	}
 	return r.evidence, nil
