@@ -14,6 +14,7 @@ resources:
   - checkout.yaml
   - payments.yaml
   - inventory.yaml
+  - monitoring-access.yaml
 
 # Holds the script that Postgres runs once, when its volume is still empty.
 configMapGenerator:

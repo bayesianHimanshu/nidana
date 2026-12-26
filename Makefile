@@ -33,7 +33,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop forward forward-shop undeploy undeploy-shop shop-secret tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop deploy-monitoring check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -95,14 +95,23 @@ images:
 load:
 	@scripts/load.sh "$(NODES)" $(foreach program,$(NIDANA_PROGRAMS) $(SHOP_PROGRAMS),$(REGISTRY)/$(program):$(TAG))
 
-# Deploy Nidana, or the shop. Each has its own namespace, and these targets
-# never touch the other one.
+# Deploy Nidana, or the shop. Each has its own namespace, and each target
+# touches only its own.
 deploy:
 	@scripts/deploy.sh $(KUBECONFIG_FILE) nidana deploy $(TAG) $(addprefix deployment/,$(NIDANA_PROGRAMS))
 
 deploy-shop:
 	@scripts/shop-secret.sh check $(KUBECONFIG_FILE)
 	@scripts/deploy.sh $(KUBECONFIG_FILE) shop shop/deploy $(TAG) statefulset/shop-postgres $(addprefix deployment/,$(SHOP_PROGRAMS))
+
+# Prometheus, which the nodes pull from Docker Hub. It finds the shop's pods with
+# rights that deploy-shop gives it, so it does not matter which one is first.
+deploy-monitoring: check-prometheus
+	@scripts/deploy.sh $(KUBECONFIG_FILE) monitoring monitoring none deployment/prometheus
+
+# Check Prometheus' configuration, without the cluster.
+check-prometheus:
+	@scripts/check-prometheus.sh
 
 # Make up the passwords for the shop's Postgres and store them in the cluster.
 # Run it once, before the first "make deploy-shop".
@@ -117,6 +126,10 @@ forward:
 forward-shop:
 	@scripts/forward.sh $(KUBECONFIG_FILE) shop storefront:8090
 
+# And for Prometheus, which has a web page: http://127.0.0.1:9090
+forward-monitoring:
+	@scripts/forward.sh $(KUBECONFIG_FILE) monitoring prometheus:9090
+
 # Delete one namespace and everything in it, and nothing else.
 undeploy:
 	$(KUBECTL) delete namespace nidana --ignore-not-found
@@ -125,6 +138,10 @@ undeploy:
 undeploy-shop:
 	@echo "This also deletes the shop's database: all stock, reservations and charges, and the passwords."
 	$(KUBECTL) delete namespace shop --ignore-not-found
+
+undeploy-monitoring:
+	@echo "This also deletes all metrics that Prometheus has collected."
+	$(KUBECTL) delete namespace monitoring --ignore-not-found
 
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK)
 

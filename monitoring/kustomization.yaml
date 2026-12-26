@@ -1,0 +1,21 @@
+# Lists what to deploy. Use "make deploy-monitoring".
+#
+# What allows Prometheus to find the shop's pods is not here, but in
+# shop/deploy/monitoring-access.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Put everything in this namespace.
+namespace: monitoring
+
+resources:
+  - namespace.yaml
+  - prometheus.yaml
+
+# The name of the ConfigMap that this makes ends in a hash of the file, and
+# kustomize puts that name in the Deployment too. So a change to the file
+# changes the Deployment, and Kubernetes starts a new pod that reads it.
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml

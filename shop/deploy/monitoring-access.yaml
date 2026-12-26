@@ -1,0 +1,27 @@
+# Lets Prometheus, in the namespace monitoring, find the shop's pods. It can read
+# pods in this namespace and nothing else.
+#
+# This is here and not in monitoring/, because it is a part of this namespace:
+# "make undeploy-shop" deletes it, so "make deploy-shop" has to bring it back.
+# It does no harm if Prometheus is not there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-pods
+rules:
+  - apiGroups: [""] # the core group, which pods are in
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-reads-pods
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-pods
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: monitoring
