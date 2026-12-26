@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
 	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
@@ -52,7 +54,7 @@ func newClient(t *testing.T, service string, h http.HandlerFunc) *call.Client {
 	} else {
 		t.Cleanup(srv.Close)
 	}
-	c, err := call.New(service, srv.URL)
+	c, err := call.New(service, srv.URL, call.NewMetrics(prometheus.NewRegistry()))
 	if err != nil {
 		t.Fatal(err)
 	}

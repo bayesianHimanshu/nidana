@@ -108,7 +108,7 @@ func (s *server) placeOrder(ctx context.Context, w http.ResponseWriter, log *slo
 // reserve asks inventory to hold the stock. It stops if the customer leaves.
 func (s *server) reserve(ctx context.Context, order api.Order) *call.Error {
 	return s.inventory.Do(ctx, s.reserveTimeout, http.MethodPost, "/reservations",
-		api.ReserveRequest{OrderID: order.OrderID, ProductID: order.ProductID, Quantity: order.Quantity}, nil)
+		api.ReserveRequest{OrderID: order.OrderID, ProductID: order.ProductID, Quantity: order.Quantity}, nil, nil)
 }
 
 // charge asks payments to take the money. Once started, it goes on even if the
@@ -117,22 +117,21 @@ func (s *server) reserve(ctx context.Context, order api.Order) *call.Error {
 // its cancellation.
 func (s *server) charge(ctx context.Context, order api.Order, token string) *call.Error {
 	var charge api.Charge
-	err := s.payments.Do(context.WithoutCancel(ctx), s.chargeTimeout, http.MethodPost, "/charges",
-		api.ChargeRequest{OrderID: order.OrderID, AmountCents: order.TotalCents, PaymentToken: token}, &charge)
-	if err != nil {
-		return err
-	}
-	if charge.OrderID != order.OrderID || charge.AmountCents != order.TotalCents {
-		return s.payments.BadAnswer(errors.New("it is for another order or amount"))
-	}
-	return nil
+	return s.payments.Do(context.WithoutCancel(ctx), s.chargeTimeout, http.MethodPost, "/charges",
+		api.ChargeRequest{OrderID: order.OrderID, AmountCents: order.TotalCents, PaymentToken: token}, &charge,
+		func() error {
+			if charge.OrderID != order.OrderID || charge.AmountCents != order.TotalCents {
+				return errors.New("it is for another order or amount")
+			}
+			return nil
+		})
 }
 
 // release gives the stock back, even if the customer has left. If it fails,
 // the stock stays held for an order that does not exist, so that is an error
 // someone has to look at.
 func (s *server) release(ctx context.Context, log *slog.Logger, orderID string) {
-	err := s.inventory.Do(context.WithoutCancel(ctx), s.releaseTimeout, http.MethodDelete, "/reservations/"+orderID, nil, nil)
+	err := s.inventory.Do(context.WithoutCancel(ctx), s.releaseTimeout, http.MethodDelete, "/reservations/"+orderID, nil, nil, nil)
 	if err != nil {
 		log.Error("stock not released", "error", err)
 	}

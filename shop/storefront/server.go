@@ -37,11 +37,13 @@ func (s *server) handleProducts(w http.ResponseWriter, r *http.Request) {
 	log := s.log.With("request_id", web.RequestID(r.Context()))
 
 	var list api.ProductList
-	err := s.catalog.Do(r.Context(), s.catalogTimeout, http.MethodGet, "/products", nil, &list)
-	if err == nil && list.Products == nil {
+	err := s.catalog.Do(r.Context(), s.catalogTimeout, http.MethodGet, "/products", nil, &list, func() error {
 		// Without this, an answer with no list in it would look like an empty shop.
-		err = s.catalog.BadAnswer(errors.New("it has no list of products"))
-	}
+		if list.Products == nil {
+			return errors.New("it has no list of products")
+		}
+		return nil
+	})
 	if err != nil {
 		log.Warn("cannot list products", "error", err)
 		status, code, message := err.Reply()
@@ -101,10 +103,12 @@ func (s *server) handleOrder(w http.ResponseWriter, r *http.Request) {
 		Quantity:       req.Quantity,
 		UnitPriceCents: price,
 		PaymentToken:   req.PaymentToken,
-	}, &order)
-	if callErr == nil && order.OrderID == "" {
-		callErr = s.checkout.BadAnswer(errors.New("it has no order ID"))
-	}
+	}, &order, func() error {
+		if order.OrderID == "" {
+			return errors.New("it has no order ID")
+		}
+		return nil
+	})
 	if callErr != nil {
 		s.orderFailed(w, log, callErr)
 		return
@@ -115,12 +119,14 @@ func (s *server) handleOrder(w http.ResponseWriter, r *http.Request) {
 // price looks up what one of a product costs, in cents.
 func (s *server) price(ctx context.Context, productID string) (int64, *call.Error) {
 	var p api.Product
-	err := s.catalog.Do(ctx, s.catalogTimeout, http.MethodGet, "/products/"+productID, nil, &p)
+	err := s.catalog.Do(ctx, s.catalogTimeout, http.MethodGet, "/products/"+productID, nil, &p, func() error {
+		if p.ID != productID || p.PriceCents < 1 {
+			return errors.New("it is another product, or has no price")
+		}
+		return nil
+	})
 	if err != nil {
 		return 0, err
-	}
-	if p.ID != productID || p.PriceCents < 1 {
-		return 0, s.catalog.BadAnswer(errors.New("it is another product, or has no price"))
 	}
 	return p.PriceCents, nil
 }

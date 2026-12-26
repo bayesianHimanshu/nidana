@@ -41,11 +41,13 @@ func main() {
 
 // run serves storefront on addr until ctx is cancelled.
 func run(ctx context.Context, log *slog.Logger, addr, catalogURL, checkoutURL string) error {
-	catalog, err := call.New("catalog", catalogURL)
+	m := metrics.New()
+	calls := call.NewMetrics(m.Registry)
+	catalog, err := call.New("catalog", catalogURL, calls)
 	if err != nil {
 		return err
 	}
-	checkout, err := call.New("checkout", checkoutURL)
+	checkout, err := call.New("checkout", checkoutURL, calls)
 	if err != nil {
 		return err
 	}
@@ -54,7 +56,7 @@ func run(ctx context.Context, log *slog.Logger, addr, catalogURL, checkoutURL st
 		checkout:        checkout,
 		catalogTimeout:  timeout.Catalog,
 		checkoutTimeout: timeout.Checkout,
-		metrics:         metrics.New(),
+		metrics:         m,
 		log:             log,
 	}
 	return serve.Run(ctx, log, "storefront", addr, s.routes(), "catalog_url", catalogURL, "checkout_url", checkoutURL)
