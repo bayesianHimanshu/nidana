@@ -13,6 +13,9 @@ func TestCallersWaitLongerThanTheServicesTheyCall(t *testing.T) {
 	if worst := Catalog + Checkout; worst >= writeTimeout {
 		t.Errorf("storefront may take %s, but must answer within %s", worst, writeTimeout)
 	}
+	if worst := Catalog + Checkout; Customer <= worst {
+		t.Errorf("customers wait %s for storefront, which may take %s", Customer, worst)
+	}
 }
 
 func TestServicesGiveUpOnTheirDatabaseBeforeTheirCallerDoes(t *testing.T) {

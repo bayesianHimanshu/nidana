@@ -33,7 +33,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy deploy-shop forward forward-shop undeploy undeploy-shop shop-secret tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop forward forward-shop undeploy undeploy-shop shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -71,6 +71,11 @@ dev:
 # beside "make dev" and "make check".
 dev-shop:
 	@scripts/dev-shop.sh
+
+# Send steady traffic to "make dev-shop", from another terminal. It refuses to
+# send any to the cluster through "make forward-shop".
+dev-traffic:
+	@scripts/dev-traffic.sh
 
 # Build an image of each program, tagged with the current commit. Refuse if
 # there are uncommitted or untracked files, so a tag always matches its code.
@@ -129,6 +134,6 @@ $(GOLANGCI_LINT):
 $(GOVULNCHECK):
 	GOBIN=$(CURDIR)/$(dir $@) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
-# Removes only the locally installed tools and what "make dev" and "make dev-shop" built.
+# Removes only the locally installed tools and what the "make dev" targets built.
 clean:
 	rm -rf ./bin
