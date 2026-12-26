@@ -19,10 +19,13 @@ const (
 
 // State holds the times that belong to a state fact.
 //
-// They are not exact. Looking at every answer of 7 days would be slow, so
+// If the pod is there now, LastSeen is simply Fact.Time, and if it answers now,
+// so is LastAnswered.
+//
+// Older times are not exact. Looking at every answer of 7 days would be slow, so
 // Prometheus checks only once a minute whether there was a pod and whether it
 // answered. The real time can be up to about a minute later than LastSeen or
-// LastAnswered says.
+// LastAnswered says. So do not show their seconds.
 type State struct {
 	LastSeen     time.Time  `json:"last_seen"`
 	LastAnswered *time.Time `json:"last_answered"` // null if not in the last 7 days
