@@ -11,3 +11,4 @@ resources:
   - fakesnow.yaml
   - collector-changes.yaml
   - collector-owners.yaml
+  - collector-metrics.yaml

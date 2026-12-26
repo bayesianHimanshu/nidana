@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector-metrics
+  labels:
+    app.kubernetes.io/name: collector-metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector-metrics
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector-metrics
+    spec:
+      # The program never talks to Kubernetes, so give it no token to do so.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector-metrics
+          image: ghcr.io/bayesianhimanshu/nidana/collector-metrics:GIT_COMMIT
+          # "make load" copies the image to the nodes; there is no registry.
+          imagePullPolicy: Never
+          args:
+            - -addr=:8083
+            - -prometheus-url=http://prometheus.monitoring:9090 # the Service in another namespace
+          ports:
+            - name: http
+              containerPort: 8083
+          # /healthz does not ask Prometheus. So if Prometheus is down, this keeps
+          # running and can say so.
+          # Not ready: the Service sends no traffic to the pod.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          # Not alive, three times in a row: the container is restarted.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: collector-metrics
+  labels:
+    app.kubernetes.io/name: collector-metrics
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: collector-metrics
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
