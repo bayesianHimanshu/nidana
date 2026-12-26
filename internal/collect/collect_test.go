@@ -241,7 +241,7 @@ func TestCollectDistrustsBadAnswers(t *testing.T) {
 		{"one good, one bad", reply(200, `{"collector": "a", "evidence": [`+fact("a", "checkout", "owner", "x")+`, null]}`), "evidence 2 of 2"},
 		{"unknown kind", reply(200, `{"collector": "a", "evidence": [`+fact("a", "checkout", "rumour", "x")+`]}`), `unknown kind of fact "rumour"`},
 		{"change with no end field", reply(200, `{"collector": "a", "evidence": [`+change+`]}`), `no "end" field`},
-		{"too big", reply(200, `{"collector": "a", "evidence": []}`+strings.Repeat(" ", maxBody)), "bigger than"},
+		{"too big", reply(200, `{"collector": "a", "evidence": []}`+strings.Repeat(" ", MaxBody)), "bigger than"},
 		{"404 from something else", reply(404, "404 page not found"), "is the URL right?"},
 		{"404 from another collector", unknown("b"), "is the URL right?"},
 		{"error page", reply(500, "<html>"), "500 Internal Server Error"},
@@ -273,6 +273,42 @@ func TestCollectReadsEnd(t *testing.T) {
 	want := time.Date(2026, time.December, 20, 11, 0, 0, 0, time.UTC)
 	if end := got[1].Fact.End; end == nil || !end.Equal(want) {
 		t.Errorf("end = %v, want %v", end, want)
+	}
+}
+
+// evidence wraps one fact, as JSON, in an answer from collector a.
+func evidence(fact string) http.HandlerFunc {
+	return reply(200, `{"collector": "a", "evidence": [{"collector": "a", "query": "q", "raw": {}, "fact": `+fact+`}]}`)
+}
+
+func TestCollectReadsStateAndMetric(t *testing.T) {
+	state := `{"kind": "state", "service_id": "checkout", "subject": "checkout-1", "value": "not answering",
+		"state": {"last_seen": "2026-12-23T23:59:00Z", "last_answered": null}}`
+	metric := `{"kind": "metric", "service_id": "checkout", "subject": "p95_duration", "metric": {
+		"of": {"method": "POST", "route": "/orders"}, "unit": "seconds", "now": {"from": 10, "to": null}, "missing": "",
+		"usual": null, "earlier": 5, "requests": 20}}`
+	for _, fact := range []string{state, metric} {
+		got, err := newClient(t, "a", safetyTimeout, evidence(fact)).Collect(t.Context(), testRequest)
+		if err != nil || len(got) != 1 {
+			t.Errorf("got %v, %v; want one piece of evidence for %s", got, err, fact)
+		}
+	}
+
+	bad := map[string]string{
+		"a contradiction":       strings.Replace(metric, `"missing": ""`, `"missing": "silent"`, 1),
+		"an unknown number":     strings.Replace(metric, "p95_duration", "luck", 1),
+		"no upper edge":         strings.Replace(metric, `, "to": null`, ``, 1),
+		"no metric":             `{"kind": "metric", "service_id": "checkout", "subject": "p95_duration"}`,
+		"an owner with a state": strings.Replace(state, `"kind": "state"`, `"kind": "owner"`, 1),
+	}
+	for name, fact := range bad {
+		if _, err := newClient(t, "a", safetyTimeout, evidence(fact)).Collect(t.Context(), testRequest); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	noRaw := reply(200, `{"collector": "a", "evidence": [{"collector": "a", "query": "q", "fact": `+state+`}]}`)
+	if _, err := newClient(t, "a", safetyTimeout, noRaw).Collect(t.Context(), testRequest); err == nil {
+		t.Error("evidence without raw was accepted")
 	}
 }
 
