@@ -18,12 +18,24 @@ CREATE TABLE IF NOT EXISTS reservations (
 	CHECK (released OR (product_id IS NOT NULL AND quantity > 0))
 );
 
--- The stock we begin with. A product that is already there keeps its count, so
--- a restart never refills it. catalog has the names and prices.
-INSERT INTO stock (product_id, remaining) VALUES
+-- The stock each product begins with, and is brought back up to by restocking.
+CREATE TABLE IF NOT EXISTS starting_stock (
+	product_id text PRIMARY KEY,
+	quantity integer NOT NULL CHECK (quantity > 0)
+);
+
+-- This list is the only place with these numbers, so a change here also changes
+-- a table that is already there. catalog has the names and prices.
+INSERT INTO starting_stock (product_id, quantity) VALUES
 	('mug', 40),
 	('tshirt', 60),
 	('notebook', 100),
 	('poster', 25),
-	('lamp', 8)
+	('lamp', 40)
+ON CONFLICT (product_id) DO UPDATE SET quantity = EXCLUDED.quantity;
+
+-- A product that is already there keeps its count, so a restart alone never refills
+-- it.
+INSERT INTO stock (product_id, remaining)
+SELECT product_id, quantity FROM starting_stock
 ON CONFLICT (product_id) DO NOTHING;

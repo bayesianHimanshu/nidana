@@ -42,7 +42,7 @@ start() {
 			bin/dev-shop/payments -addr $payments & ;;
 	inventory)
 		PGHOST=127.0.0.1 PGPORT=$postgres_port PGUSER=inventory PGDATABASE=inventory PGPASSWORD=$INVENTORY_DB_PASSWORD \
-			bin/dev-shop/inventory -addr $inventory & ;;
+			bin/dev-shop/inventory -addr $inventory -restock-every 60s & ;;
 	checkout) bin/dev-shop/checkout -addr $checkout -inventory-url http://$inventory -payments-url http://$payments & ;;
 	storefront) bin/dev-shop/storefront -addr 127.0.0.1:8090 -catalog-url http://$catalog -checkout-url http://$checkout & ;;
 	esac
