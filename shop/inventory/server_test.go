@@ -39,12 +39,13 @@ func newServer(t *testing.T) *server {
 // openServer returns a server with its own connections, like a second pod.
 func openServer(t *testing.T, config *pgxpool.Config, limit time.Duration, log *slog.Logger) *server {
 	t.Helper()
-	db, err := database.Open(config, limit)
+	m := metrics.New()
+	db, err := database.Open(config, limit, m.Registry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	return &server{db: db, stock: &stock{db: db}, metrics: metrics.New(), log: log}
+	return &server{db: db, stock: &stock{db: db}, metrics: m, log: log}
 }
 
 func setStock(t *testing.T, config *pgxpool.Config, stock map[string]int) {

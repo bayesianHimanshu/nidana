@@ -53,7 +53,8 @@ func run(ctx context.Context, log *slog.Logger, addr string) error {
 	if err != nil {
 		return err
 	}
-	db, err := database.Open(config, timeout.ChargeDB)
+	m := metrics.New()
+	db, err := database.Open(config, timeout.ChargeDB, m.Registry)
 	if err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func run(ctx context.Context, log *slog.Logger, addr string) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { db.Prepare(ctx, log, schema) })
 
-	s := &server{db: db, ledger: &ledger{db: db}, metrics: metrics.New(), log: log}
+	s := &server{db: db, ledger: &ledger{db: db}, metrics: m, log: log}
 	err = serve.Run(ctx, log, "payments", addr, s.routes())
 	cancel()
 	wg.Wait()
