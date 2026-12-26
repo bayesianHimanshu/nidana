@@ -16,6 +16,7 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 )
 
 const orderBody = `{"product_id":"mug","quantity":2,"unit_price_cents":1450,"payment_token":"tok_ok"}`
@@ -59,6 +60,7 @@ func newShop(t *testing.T) *shop {
 		reserveTimeout: 5 * time.Second,
 		chargeTimeout:  5 * time.Second,
 		releaseTimeout: 5 * time.Second,
+		metrics:        metrics.New(),
 		log:            slog.New(slog.NewJSONHandler(&sh.logs, nil)),
 	}
 	return sh

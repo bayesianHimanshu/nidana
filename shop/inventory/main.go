@@ -20,6 +20,7 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/internal/serve"
 	"github.com/bayesianHimanshu/nidana/shop/internal/database"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/timeout"
 )
 
@@ -64,7 +65,7 @@ func run(ctx context.Context, log *slog.Logger, addr string) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { db.Prepare(ctx, log, schema) })
 
-	s := &server{db: db, stock: &stock{db: db}, log: log}
+	s := &server{db: db, stock: &stock{db: db}, metrics: metrics.New(), log: log}
 	err = serve.Run(ctx, log, "inventory", addr, s.routes())
 	cancel()
 	wg.Wait()

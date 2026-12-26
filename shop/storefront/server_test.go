@@ -13,6 +13,7 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
@@ -36,6 +37,7 @@ func newShop(t *testing.T, catalog, checkout http.HandlerFunc) *shop {
 		checkout:        newClient(t, "checkout", checkout),
 		catalogTimeout:  5 * time.Second,
 		checkoutTimeout: 5 * time.Second,
+		metrics:         metrics.New(),
 		log:             slog.New(slog.NewJSONHandler(&sh.logs, nil)),
 	}
 	return sh

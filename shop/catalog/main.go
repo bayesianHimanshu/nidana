@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/bayesianHimanshu/nidana/internal/serve"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 )
 
 func main() {
@@ -25,7 +26,7 @@ func main() {
 	// ctx is cancelled on Ctrl+C (SIGINT) or SIGTERM, which is how
 	// Kubernetes asks a program to stop.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	s := &server{products: products, log: log}
+	s := &server{products: products, metrics: metrics.New(), log: log}
 	err := serve.Run(ctx, log, "catalog", *addr, s.routes())
 	stop()
 	if err != nil {

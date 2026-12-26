@@ -17,6 +17,7 @@ import (
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/database"
 	"github.com/bayesianHimanshu/nidana/shop/internal/database/dbtest"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
@@ -40,7 +41,7 @@ func openServer(t *testing.T, config *pgxpool.Config, log *slog.Logger) *server 
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	return &server{db: db, ledger: &ledger{db: db}, log: log}
+	return &server{db: db, ledger: &ledger{db: db}, metrics: metrics.New(), log: log}
 }
 
 func noLog() *slog.Logger { return slog.New(slog.DiscardHandler) }

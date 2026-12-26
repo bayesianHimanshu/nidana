@@ -9,6 +9,7 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
@@ -19,7 +20,8 @@ type server struct {
 	// How long to wait for each call. Tests use shorter ones.
 	catalogTimeout, checkoutTimeout time.Duration
 
-	log *slog.Logger
+	metrics *metrics.Service
+	log     *slog.Logger
 }
 
 func (s *server) routes() http.Handler {
@@ -27,7 +29,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /products", s.handleProducts)
 	mux.HandleFunc("POST /orders", s.handleOrder)
 	mux.HandleFunc("GET /healthz", web.Health)
-	return web.NewRequestID(mux)
+	mux.Handle("GET /metrics", s.metrics.Handler())
+	return web.NewRequestID(s.metrics.CountRequests(mux))
 }
 
 func (s *server) handleProducts(w http.ResponseWriter, r *http.Request) {

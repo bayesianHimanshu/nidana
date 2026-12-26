@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
@@ -21,6 +22,7 @@ var products = []api.Product{
 // can read them at the same time without a lock.
 type server struct {
 	products []api.Product
+	metrics  *metrics.Service
 	log      *slog.Logger
 }
 
@@ -29,7 +31,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /products", s.handleList)
 	mux.HandleFunc("GET /products/{id}", s.handleGet)
 	mux.HandleFunc("GET /healthz", web.Health)
-	return web.KeepRequestID(mux)
+	mux.Handle("GET /metrics", s.metrics.Handler())
+	return web.KeepRequestID(s.metrics.CountRequests(mux))
 }
 
 func (s *server) handleList(w http.ResponseWriter, _ *http.Request) {

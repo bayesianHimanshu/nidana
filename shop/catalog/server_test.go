@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 )
 
 func get(t *testing.T, path string, wantStatus int, out any) {
 	t.Helper()
-	s := &server{products: products, log: slog.New(slog.DiscardHandler)}
+	s := &server{products: products, metrics: metrics.New(), log: slog.New(slog.DiscardHandler)}
 	w := httptest.NewRecorder()
 	s.routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 	if w.Code != wantStatus {

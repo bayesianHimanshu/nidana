@@ -16,6 +16,7 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/internal/serve"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/timeout"
 )
 
@@ -54,6 +55,7 @@ func run(ctx context.Context, log *slog.Logger, addr, inventoryURL, paymentsURL 
 		reserveTimeout: timeout.Reserve,
 		chargeTimeout:  timeout.Charge,
 		releaseTimeout: timeout.Release,
+		metrics:        metrics.New(),
 		log:            log,
 	}
 	return serve.Run(ctx, log, "checkout", addr, s.routes(), "inventory_url", inventoryURL, "payments_url", paymentsURL)

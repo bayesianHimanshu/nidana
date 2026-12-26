@@ -75,14 +75,15 @@ func (r *statusRecorder) WriteHeader(code int) {
 const requestIDHeader = "X-Request-ID"
 
 // logRequests logs one line for every request, after it is answered. It skips
-// health and readiness checks that succeed: Kubernetes sends several a minute,
-// and they would bury the lines that matter.
+// the routine ones that succeed: Kubernetes checks health and readiness several
+// times a minute, and Prometheus asks for metrics. They would bury the lines
+// that matter.
 func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if (r.URL.Path == "/healthz" || r.URL.Path == "/readyz") && rec.status < 400 {
+		if isRoutine(r.URL.Path) && rec.status < 400 {
 			return
 		}
 
@@ -98,4 +99,9 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		}
 		log.Info("request", attrs...)
 	})
+}
+
+// isRoutine reports whether path is one that machines ask for all the time.
+func isRoutine(path string) bool {
+	return path == "/healthz" || path == "/readyz" || path == "/metrics"
 }
