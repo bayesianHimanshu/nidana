@@ -189,7 +189,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestParseArgs(t *testing.T) {
-	// Defaults: the last 24 hours, in whole seconds, and both collectors.
+	// Defaults: the last 24 hours, in whole seconds, and all collectors.
 	got, err := parseArgs([]string{"investigate", "checkout"}, nil, fixedNow.Add(750*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func TestParseArgs(t *testing.T) {
 	if r.Service != "checkout" || !r.Until.Equal(fixedNow) || !r.Since.Equal(fixedNow.Add(-24*time.Hour)) || got.out != "runs" {
 		t.Errorf("defaults = %+v, want checkout, the last 24h and runs", got)
 	}
-	if len(got.clients) != 2 || got.clients[0].Name() != "changes" || got.clients[1].Name() != "owners" {
+	if len(got.clients) != 3 || got.clients[0].Name() != "changes" || got.clients[1].Name() != "owners" || got.clients[2].Name() != "metrics" {
 		t.Errorf("default collectors are wrong: %+v", got.clients)
 	}
 
