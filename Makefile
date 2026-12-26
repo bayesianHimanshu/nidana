@@ -14,10 +14,11 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
 # The programs we put in containers. Nidana's are in cmd/, and each has a file
-# in deploy/. The shop's are in shop/, and each has a file in shop/deploy/.
+# in deploy/. The shop's are in shop/, and each has a file in shop/deploy/. The
+# shop's customers are apart, in shop/traffic/.
 NIDANA_PROGRAMS := fakesnow collector-changes collector-owners
 SHOP_PROGRAMS   := storefront catalog checkout payments inventory
-PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS))
+PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS) traffic)
 
 REGISTRY := ghcr.io/bayesianhimanshu/nidana
 COMMIT   := $(shell git rev-parse --short HEAD)
@@ -33,7 +34,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop deploy-monitoring check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring shop-secret tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop deploy-monitoring deploy-traffic check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring undeploy-traffic shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -93,7 +94,7 @@ images:
 
 # Copy the images to each node and import them there.
 load:
-	@scripts/load.sh "$(NODES)" $(foreach program,$(NIDANA_PROGRAMS) $(SHOP_PROGRAMS),$(REGISTRY)/$(program):$(TAG))
+	@scripts/load.sh "$(NODES)" $(foreach package,$(PACKAGES),$(REGISTRY)/$(notdir $(package)):$(TAG))
 
 # Deploy Nidana, or the shop. Each has its own namespace, and each target
 # touches only its own.
@@ -108,6 +109,10 @@ deploy-shop:
 # rights that deploy-shop gives it, so it does not matter which one is first.
 deploy-monitoring: check-prometheus
 	@scripts/deploy.sh $(KUBECONFIG_FILE) monitoring monitoring none deployment/prometheus
+
+# Customers for the shop, at a steady rate. Without them it has nothing to do.
+deploy-traffic:
+	@scripts/deploy.sh $(KUBECONFIG_FILE) traffic shop/traffic/deploy $(TAG) deployment/traffic
 
 # Check Prometheus' configuration, without the cluster.
 check-prometheus:
@@ -142,6 +147,9 @@ undeploy-shop:
 undeploy-monitoring:
 	@echo "This also deletes all metrics that Prometheus has collected."
 	$(KUBECTL) delete namespace monitoring --ignore-not-found
+
+undeploy-traffic:
+	$(KUBECTL) delete namespace traffic --ignore-not-found
 
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK)
 

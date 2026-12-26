@@ -10,3 +10,4 @@
 # Only code goes into a build, and these are not code.
 shop/deploy
 shop/README.md
+shop/traffic/deploy
