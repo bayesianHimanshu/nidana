@@ -7,13 +7,13 @@ comes with evidence.
 It runs against a made-up online shop on Kubernetes. We plant the faults
 ourselves, so we can score how often the agent gets the answer right.
 
-Status: early. It can look up what changed on a service and who owns it. It
-does not work out a cause yet.
+Status: early. It can look up what changed on a service, who owns it, whether it
+answers, and its most important numbers. It does not work out a cause yet.
 
 ## Try it
 
 You need Go and bash. In one terminal, start a stand-in for ServiceNow and the
-two collectors. Ctrl+C stops all three.
+three collectors. Ctrl+C stops them all.
 
 ```
 make dev
@@ -37,9 +37,76 @@ Cause: not worked out yet. This brief only lists what was found.
 Saved: runs/20261224T164819Z-checkout
 ```
 
-E1, E2 and E3 are pieces of evidence. The folder has the full record behind
+If Prometheus has data about the shop, there are two more sections after the
+owner. This is payments in normal times, 37 minutes after Prometheus started:
+
+```
+State at 2026-12-26 10:10:47 UTC
+  [E3] payments-local: answering
+
+Numbers: the last 5m, then usual (lowest to highest) from up to 6 earlier values
+  Requests it answers: POST /charges
+    [E4] requests a second  0.47                        usual 0.41 (0.37 to 0.47)
+    [E5] 5xx answers        0%                          usual 0% (always)
+    [E6] 95th percentile    5ms to 10ms (140 requests)  usual 5ms to 10ms (always)
+  Failed calls it makes, a second
+    Prometheus has no calls made by it in this window
+  Calls made to it, a second, counted by the caller
+    [E7] from checkout, refused  0.014  usual 0.007 (0.004 to 0.014)
+    [E8] from checkout, success  0.46   usual 0.41 (0.35 to 0.47)
+    [E9-E13] from checkout, bad answer, cancelled, cut, not sent, timed out: 0 now and in all earlier values
+  Database
+    [E14-E19] failed transactions a second, caller left, cannot connect, commit unclear, no free connection in time, other, statement or lock too slow: 0 now and in all earlier values
+    [E20] most connections in use in a pod  0 of 5  usual 0 (always)
+```
+
+E1, E2 and so on are pieces of evidence. The folder has the full record behind
 each one in `evidence.json`, and `run.json` says what was asked and what could
 not be checked. Flags go before the service name.
+
+## State and numbers
+
+The metrics collector asks Prometheus. `make dev` starts it too, and it uses the
+Prometheus at 127.0.0.1:9090, such as from `make forward-monitoring`. Without one,
+the brief says that it could not check, and the rest works as usual.
+
+The brief describes and does not judge. How to read it:
+
+- **Now** is the last 5 minutes of the window. **Usual** is the middle one of the
+  5-minute values before that, with the lowest and the highest. They go back to the
+  start of the window, but at most 24 hours. With fewer than 6 of them it says
+  `not enough history`.
+- **A 95th percentile is two edges**, such as `2s to 4s`, because Prometheus only
+  knows how many requests fell between them. `more than 10s` is above the last edge.
+  With fewer than 20 requests, there is no percentile.
+- **0 is only written for a real 0.** Very little is `under 0.1%`.
+- **These all mean different things:**
+
+| The brief says | Meaning |
+|---|---|
+| `there, but not answering` | The pod exists, but does not answer Prometheus. |
+| `gone` | It has no pod now, but had one in the last 7 days. |
+| `missing, because payments is not answering` | Nobody counted, so there is no number. It is not 0. |
+| `no requests` | It answers, and nobody asked it anything. So there is no share of errors. |
+| `could not check` | We do not know. Prometheus did not answer, has no recent data about any service, or has never seen this one. The reason is behind it. |
+
+Known limits:
+
+- **The first 5xx can be missed.** `rate` only sees what is added after a series
+  first appears, and the shop starts one for a status at the first such answer. So
+  one single 5xx can still show as 0%.
+- **A fault that lasts long becomes usual.** If it began more than half of the
+  window ago, the middle value is from the fault. Look at the lowest and highest too,
+  or use a longer window.
+- **Usual does not know the time of day.** A quiet night and a busy noon count the
+  same.
+- **After Prometheus starts, there are no numbers for about 4 minutes.** It must
+  have collected for most of the 5 minutes, or the rates would be too low.
+- **A service that does not answer at the end of the window has no numbers for now,**
+  even if it did answer in the first of the 5 minutes. If it was silent for only a
+  part of the 5 minutes and answers again, its numbers are less exact.
+- **"Last seen" and "last answered" can be almost 2 minutes early.** We ask
+  Prometheus for only one check a minute, and leave out the seconds.
 
 ## The shop
 
@@ -60,7 +127,7 @@ message that says so. To use your own, see `scripts/with-postgres.sh`.
 
 ## Run it on Kubernetes
 
-This runs fakesnow and the two collectors in a namespace called `nidana`, and
+This runs fakesnow and the three collectors in a namespace called `nidana`, and
 the shop in a namespace called `shop`. Prometheus is in `monitoring`, and the
 made-up customers are in `traffic`. You need nerdctl with BuildKit, kubectl,
 and a cluster whose workers are Multipass VMs called `w1` and `w2`, with a
@@ -68,20 +135,20 @@ storage class called `local-path`. There is no registry: our images are copied
 to the VMs. Only Postgres and Prometheus come from Docker Hub.
 
 ```
-make images              # build all nine images, tagged with the current commit
+make images              # build all ten images, tagged with the current commit
 make load                # copy them to w1 and w2
 make deploy              # deploy Nidana and wait until it is ready
 make shop-secret         # make up the shop's database passwords; needed only once
 make deploy-shop         # the same as deploy, for the shop
 make deploy-monitoring   # Prometheus, which collects the shop's metrics
 make deploy-traffic      # customers, who visit the shop from then on
-make forward             # reach both collectors from this machine; Ctrl+C stops
+make forward             # reach the collectors from this machine; Ctrl+C stops
 make forward-shop        # reach the shop at http://127.0.0.1:8090; Ctrl+C stops
 make forward-monitoring  # reach Prometheus at http://127.0.0.1:9090; Ctrl+C stops
 ```
 
 While `make forward` runs, `nidana investigate` works as above, in another
-terminal. Stop `make dev` first, because both use ports 8081 and 8082. For
+terminal. Stop `make dev` first, because both use ports 8081 to 8083. For
 the same reason, stop `make dev-shop` before `make forward-shop`.
 
 - `make images` refuses to run with uncommitted changes, so a tag always

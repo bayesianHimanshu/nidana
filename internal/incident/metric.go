@@ -24,8 +24,12 @@ const (
 //
 // Older times are not exact. Looking at every answer of 7 days would be slow, so
 // Prometheus checks only once a minute whether there was a pod and whether it
-// answered. The real time can be up to about a minute later than LastSeen or
-// LastAnswered says. So do not show their seconds.
+// answered. The real time can be a little over a minute later than LastSeen or
+// LastAnswered says. So do not show their seconds. Without them, what is shown can
+// be almost 2 minutes early.
+//
+// If Prometheus itself was stopped, LastAnswered can also be too late, by up to 5
+// minutes: for that long, Prometheus goes on using the last value it has.
 type State struct {
 	LastSeen     time.Time  `json:"last_seen"`
 	LastAnswered *time.Time `json:"last_answered"` // null if not in the last 7 days
