@@ -25,8 +25,8 @@ type reservation struct {
 // stock counts what is left and remembers what is held for each order. The
 // data is in Postgres, so any number of pods can work on it at once.
 //
-// Every transaction locks the row of its own order first and the row of one
-// product second, and then nothing more. So whoever holds a product never waits
+// Every transaction locks the row of its own order first, if it has one, and the
+// row of one product second, and then nothing more. So whoever holds a product never waits
 // for anyone, and no two transactions can wait for each other forever.
 type stock struct {
 	db *database.DB

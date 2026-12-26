@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/database/dbtest"
@@ -29,7 +31,7 @@ INSERT INTO things VALUES (1) ON CONFLICT DO NOTHING;`
 
 func open(t *testing.T, config *pgxpool.Config, limit time.Duration) *DB {
 	t.Helper()
-	db, err := Open(config, limit)
+	db, err := Open(config, limit, prometheus.NewRegistry())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +65,17 @@ func count(t *testing.T, config *pgxpool.Config) (n int) {
 	return n
 }
 
-// wantFailure checks how a transaction failed, and what callers are told.
-func wantFailure(t *testing.T, err error, how How, status int, code string) {
+// wantCounted checks that db counted n transactions with this outcome.
+func wantCounted(t *testing.T, db *DB, outcome string, n float64) {
+	t.Helper()
+	if got := testutil.ToFloat64(db.metrics.transactions.WithLabelValues(outcome)); got != n {
+		t.Errorf("%v transactions counted as %q, want %v", got, outcome, n)
+	}
+}
+
+// wantFailure checks how a transaction failed, how it was counted, and what
+// callers are told.
+func wantFailure(t *testing.T, db *DB, err error, how How, status int, code string) {
 	t.Helper()
 	var failed *Error
 	if !errors.As(err, &failed) {
@@ -74,6 +85,7 @@ func wantFailure(t *testing.T, err error, how How, status int, code string) {
 	if failed.How != how || gotStatus != status || gotCode != code {
 		t.Errorf("got %q, %d %s; want %q, %d %s (%v)", failed.How, gotStatus, gotCode, how, status, code, err)
 	}
+	wantCounted(t, db, string(how), 1)
 }
 
 func TestInTxKeepsOrDropsAllChanges(t *testing.T) {
@@ -92,16 +104,23 @@ func TestInTxKeepsOrDropsAllChanges(t *testing.T) {
 	if n := count(t, config); n != 2 {
 		t.Errorf("%d things, want 2: one from the schema and one kept", n)
 	}
+	wantCounted(t, db, success, 1)
+	wantCounted(t, db, refused, 1)
 }
 
 func TestCannotConnect(t *testing.T) {
 	db := open(t, dbtest.Down(t, dbtest.Server(t)), long)
 	err := db.InTx(t.Context(), insert(2))
-	wantFailure(t, err, CannotConnect, http.StatusServiceUnavailable, api.ServiceDown)
+	wantFailure(t, db, err, CannotConnect, http.StatusServiceUnavailable, api.ServiceDown)
 }
 
 func TestNoFreeConnection(t *testing.T) {
-	db, _ := newDB(t, time.Second)
+	reg := prometheus.NewRegistry()
+	db, err := Open(dbtest.Server(t), time.Second, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
 	// Keep every connection busy. These hold on longer than the limit.
 	var busy, done sync.WaitGroup
 	letGo := make(chan struct{})
@@ -116,11 +135,49 @@ func TestNoFreeConnection(t *testing.T) {
 		})
 	}
 	busy.Wait()
+	const want = `
+# HELP shop_db_connections_in_use Connections in use by a transaction, or being opened for one.
+# TYPE shop_db_connections_in_use gauge
+shop_db_connections_in_use 5
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "shop_db_connections_in_use"); err != nil {
+		t.Error(err)
+	}
 
-	err := db.InTx(t.Context(), insert(2))
+	err = db.InTx(t.Context(), insert(2)) // never gets as far as the insert
 	close(letGo)
 	done.Wait()
-	wantFailure(t, err, NoFreeConnection, http.StatusServiceUnavailable, api.ServiceDown)
+	wantFailure(t, db, err, NoFreeConnection, http.StatusServiceUnavailable, api.ServiceDown)
+}
+
+func TestMetricsBeforeTheFirstTransaction(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	db, err := Open(dbtest.Server(t), long, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const want = `
+# HELP shop_db_connections_in_use Connections in use by a transaction, or being opened for one.
+# TYPE shop_db_connections_in_use gauge
+shop_db_connections_in_use 0
+# HELP shop_db_connections_limit The most connections this pod uses at once.
+# TYPE shop_db_connections_limit gauge
+shop_db_connections_limit 5
+# HELP shop_db_transactions_total Database transactions.
+# TYPE shop_db_transactions_total counter
+shop_db_transactions_total{outcome="caller left"} 0
+shop_db_transactions_total{outcome="cannot connect"} 0
+shop_db_transactions_total{outcome="commit unclear"} 0
+shop_db_transactions_total{outcome="no free connection in time"} 0
+shop_db_transactions_total{outcome="other"} 0
+shop_db_transactions_total{outcome="refused"} 0
+shop_db_transactions_total{outcome="statement or lock too slow"} 0
+shop_db_transactions_total{outcome="success"} 0
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want)); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestLockTooSlow(t *testing.T) {
@@ -133,7 +190,7 @@ func TestLockTooSlow(t *testing.T) {
 	if err := insert(2)(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
-	wantFailure(t, db.InTx(t.Context(), insert(2)), TooSlow, http.StatusServiceUnavailable, api.ServiceDown)
+	wantFailure(t, db, db.InTx(t.Context(), insert(2)), TooSlow, http.StatusServiceUnavailable, api.ServiceDown)
 }
 
 // The connection is lost during the commit: a trigger that runs at that very
@@ -142,7 +199,7 @@ func TestCommitUnclear(t *testing.T) {
 	db, config := newDB(t, long)
 	dbtest.DropConnectionAtCommit(t, config, "things")
 	err := db.InTx(t.Context(), insert(2))
-	wantFailure(t, err, CommitUnclear, http.StatusInternalServerError, api.ServiceError)
+	wantFailure(t, db, err, CommitUnclear, http.StatusInternalServerError, api.ServiceError)
 }
 
 func TestCallerLeft(t *testing.T) {
@@ -152,7 +209,7 @@ func TestCallerLeft(t *testing.T) {
 		defer cancel()
 		return insert(2)(ctx, tx)
 	})
-	wantFailure(t, err, CallerLeft, 499, api.ClientGone)
+	wantFailure(t, db, err, CallerLeft, 499, api.ClientGone)
 	if n := count(t, config); n != 1 {
 		t.Errorf("%d things, want 1: the change must not be kept", n)
 	}
@@ -161,7 +218,7 @@ func TestCallerLeft(t *testing.T) {
 func TestOtherFailure(t *testing.T) {
 	db, _ := newDB(t, long)
 	err := db.InTx(t.Context(), insert(1)) // there is one already
-	wantFailure(t, err, Other, http.StatusServiceUnavailable, api.ServiceDown)
+	wantFailure(t, db, err, Other, http.StatusServiceUnavailable, api.ServiceDown)
 }
 
 // If a pod disappears in the middle of a transaction, only Postgres can end it.

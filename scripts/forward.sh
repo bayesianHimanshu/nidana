@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Forwards services in the cluster to the same ports on this machine. Ctrl+C
 # stops all of them. If one stops on its own, the others are stopped too. Use
-# it through "make forward" or "make forward-shop".
+# it through "make forward" or one of the other forward targets.
 #
 # Usage: scripts/forward.sh <kubeconfig> <namespace> <service>:<port>...
 set -euo pipefail

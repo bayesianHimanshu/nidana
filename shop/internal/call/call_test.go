@@ -2,6 +2,7 @@ package call
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -9,17 +10,73 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
 func newClient(t *testing.T, baseURL string) *Client {
 	t.Helper()
-	c, err := New("payments", baseURL)
+	c, err := New("payments", baseURL, NewMetrics(prometheus.NewRegistry()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// wantCounted checks that c counted one call, with this outcome, and that all
+// other outcomes are there with 0.
+func wantCounted(t *testing.T, c *Client, outcome string) {
+	t.Helper()
+	for _, o := range append(kindNames[:], success) {
+		want := 0.0
+		if o == outcome {
+			want = 1
+		}
+		if got := testutil.ToFloat64(c.metrics.calls.WithLabelValues("payments", o)); got != want {
+			t.Errorf("%v calls counted as %q, want %v", got, o, want)
+		}
+	}
+	if n := testutil.CollectAndCount(c.metrics.durations); n != 1 {
+		t.Errorf("%d histograms, want 1", n)
+	}
+}
+
+func TestEveryCounterStartsAtZero(t *testing.T) {
+	c := newClient(t, "http://payments.example")
+	if got, want := testutil.CollectAndCount(c.metrics.calls), len(kindNames)+1; got != want {
+		t.Errorf("%d counters before the first call, want %d", got, want)
+	}
+}
+
+func TestDoChecksTheAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"charge_id":"ch_1"}`)
+	}))
+	defer srv.Close()
+	for _, bad := range []error{nil, errors.New("no")} {
+		c := newClient(t, srv.URL)
+		var out api.Charge
+		err := c.Do(t.Context(), time.Minute, "POST", "/charges", nil, &out, func() error {
+			if out.ChargeID != "ch_1" {
+				t.Error("the check ran before the answer was read")
+			}
+			return bad
+		})
+		if bad == nil {
+			if err != nil {
+				t.Errorf("good answer: %v", err)
+			}
+			wantCounted(t, c, success)
+			continue
+		}
+		if err == nil || err.Kind != BadAnswer || !errors.Is(err, bad) {
+			t.Errorf("Do = %v, want a BadAnswer because of the check", err)
+		}
+		wantCounted(t, c, "bad answer")
+	}
 }
 
 func TestDoFailures(t *testing.T) {
@@ -68,7 +125,8 @@ func TestDoFailures(t *testing.T) {
 			defer srv.Close()
 
 			var out api.Charge
-			err := newClient(t, srv.URL).Do(t.Context(), wait, "POST", "/charges", api.ChargeRequest{}, &out)
+			c := newClient(t, srv.URL)
+			err := c.Do(t.Context(), wait, "POST", "/charges", api.ChargeRequest{}, &out, nil)
 			if err == nil {
 				t.Fatal("Do returned nil, want an error")
 			}
@@ -78,6 +136,7 @@ func TestDoFailures(t *testing.T) {
 			if status, _, _ := err.Reply(); status != tt.reply {
 				t.Errorf("Reply status = %d, want %d", status, tt.reply)
 			}
+			wantCounted(t, c, tt.kind.String())
 		})
 	}
 }
@@ -86,7 +145,7 @@ func TestDoWhenTheServiceIsDown(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close() // nothing listens there now
 
-	err := newClient(t, srv.URL).Do(t.Context(), time.Second, "GET", "/", nil, nil)
+	err := newClient(t, srv.URL).Do(t.Context(), time.Second, "GET", "/", nil, nil, nil)
 	if err == nil || err.Kind != NotSent || err.MayHaveWorked() {
 		t.Fatalf("Do = %v, want an error of kind NotSent", err)
 	}
@@ -105,7 +164,7 @@ func TestDoWhenNothingAnswersTheConnection(t *testing.T) {
 		},
 	}}
 
-	err := c.Do(t.Context(), 50*time.Millisecond, "GET", "/", nil, nil)
+	err := c.Do(t.Context(), 50*time.Millisecond, "GET", "/", nil, nil, nil)
 	if err == nil || err.Kind != NotSent || err.MayHaveWorked() {
 		t.Fatalf("Do = %v, want an error of kind NotSent", err)
 	}
@@ -119,7 +178,7 @@ func TestDoWhenTheCallerHangsUp(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := newClient(t, srv.URL).Do(ctx, time.Minute, "GET", "/", nil, nil)
+	err := newClient(t, srv.URL).Do(ctx, time.Minute, "GET", "/", nil, nil, nil)
 	if err == nil || err.Kind != Cancelled || !err.MayHaveWorked() {
 		t.Fatalf("Do = %v, want an error of kind Cancelled that may have worked", err)
 	}
@@ -136,7 +195,7 @@ func TestDoPassesOnTheRequestID(t *testing.T) {
 	var sent string
 	h := web.NewRequestID(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		sent = web.RequestID(r.Context())
-		if err := c.Do(r.Context(), time.Second, "GET", "/", nil, nil); err != nil {
+		if err := c.Do(r.Context(), time.Second, "GET", "/", nil, nil, nil); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -148,7 +207,7 @@ func TestDoPassesOnTheRequestID(t *testing.T) {
 
 func TestNewRefusesBadURLs(t *testing.T) {
 	for _, u := range []string{"", "payments:8093", "ftp://payments", "http://"} {
-		if _, err := New("payments", u); err == nil {
+		if _, err := New("payments", u, NewMetrics(prometheus.NewRegistry())); err == nil {
 			t.Errorf("New(%q) = nil error, want one", u)
 		}
 	}

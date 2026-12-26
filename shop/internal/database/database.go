@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
@@ -38,7 +39,8 @@ type DB struct {
 	// does not answer, and we want to tell those apart.
 	slots chan struct{}
 
-	ready atomic.Bool // the schema is applied
+	ready   atomic.Bool // the schema is applied
+	metrics *txMetrics
 }
 
 // FromEnv reads how to connect from the environment. It uses the same names as
@@ -57,7 +59,8 @@ func FromEnv() (*pgxpool.Config, error) {
 
 // Open returns the database that config describes. It does not connect yet, so
 // it works even if Postgres is down. No transaction may take longer than limit.
-func Open(config *pgxpool.Config, limit time.Duration) (*DB, error) {
+// It adds its metrics to reg.
+func Open(config *pgxpool.Config, limit time.Duration, reg prometheus.Registerer) (*DB, error) {
 	config = config.Copy()
 	config.MaxConns = maxConns
 	config.ConnConfig.ConnectTimeout = limit
@@ -69,7 +72,8 @@ func Open(config *pgxpool.Config, limit time.Duration) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &DB{pool: pool, limit: limit, slots: make(chan struct{}, maxConns)}, nil
+	slots := make(chan struct{}, maxConns)
+	return &DB{pool: pool, limit: limit, slots: slots, metrics: newTxMetrics(reg, slots)}, nil
 }
 
 // Close closes all connections, after the transactions that use them end.
@@ -85,6 +89,13 @@ func (r Refused) Error() string { return string(r) }
 // otherwise none of them are. It returns a Refused from do as it is, and
 // anything else that goes wrong as an *Error.
 func (db *DB) InTx(ctx context.Context, do func(context.Context, pgx.Tx) error) error {
+	start := time.Now()
+	err := db.inTx(ctx, do)
+	db.metrics.count(err, time.Since(start))
+	return err
+}
+
+func (db *DB) inTx(ctx context.Context, do func(context.Context, pgx.Tx) error) error {
 	caller := ctx
 	ctx, cancel := context.WithTimeout(caller, db.limit)
 	defer cancel()
@@ -134,7 +145,7 @@ func (db *DB) InTx(ctx context.Context, do func(context.Context, pgx.Tx) error) 
 	return nil
 }
 
-// How is the way the database failed. It goes in the log.
+// How is the way the database failed. It goes in the log and the metrics.
 type How string
 
 // The ways the database can fail. After CommitUnclear, the changes may or may
@@ -149,6 +160,9 @@ const (
 	// CallerLeft is not a fault: whoever called us hung up before the commit.
 	CallerLeft How = "caller left"
 )
+
+// hows is every How, so that all of them are in the metrics from the start.
+var hows = []How{CannotConnect, NoFreeConnection, TooSlow, CommitUnclear, Other, CallerLeft}
 
 // howStatementFailed works out why a statement before the commit failed.
 func howStatementFailed(ctx context.Context, err error) How {

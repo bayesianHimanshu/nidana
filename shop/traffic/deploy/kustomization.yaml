@@ -1,0 +1,11 @@
+# Lists what to deploy. Use "make deploy-traffic", which also replaces GIT_COMMIT
+# in the image name with a real tag. Without that, the pod cannot start.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Customers are not part of the shop, so they have their own namespace.
+namespace: traffic
+
+resources:
+  - namespace.yaml
+  - traffic.yaml

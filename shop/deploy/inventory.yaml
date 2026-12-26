@@ -27,6 +27,8 @@ spec:
           imagePullPolicy: Never
           args:
             - -addr=:8094
+            # Without this, the traffic would empty the shop within minutes.
+            - -restock-every=60s
           env:
             - name: PGHOST
               value: shop-postgres

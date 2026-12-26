@@ -63,7 +63,7 @@ func TestLogRequests(t *testing.T) {
 	}
 }
 
-func TestLogRequestsHealthChecks(t *testing.T) {
+func TestLogRequestsSkipsRoutineOnes(t *testing.T) {
 	tests := []struct {
 		name   string
 		path   string
@@ -74,6 +74,8 @@ func TestLogRequestsHealthChecks(t *testing.T) {
 		{"health check that fails", "/healthz", http.StatusServiceUnavailable, true},
 		{"readiness check that succeeds", "/readyz", http.StatusOK, false},
 		{"readiness check that fails", "/readyz", http.StatusServiceUnavailable, true},
+		{"scrape that succeeds", "/metrics", http.StatusOK, false},
+		{"scrape that fails", "/metrics", http.StatusInternalServerError, true},
 		{"health check with the wrong method", "/healthz", http.StatusMethodNotAllowed, true},
 		{"any other path", "/collect", http.StatusOK, true},
 		{"path that only starts the same", "/healthz/x", http.StatusOK, true},

@@ -21,6 +21,10 @@ const (
 	Checkout = 5 * time.Second
 )
 
+// Customer is how long our made-up customers wait for storefront. It is longer
+// than storefront can take, so they always hear how their order ended.
+const Customer = 8 * time.Second
+
 // How long inventory and payments give their database for one request, from
 // waiting for a free connection to the end of the commit. They must be shorter
 // than checkout's waits above. Otherwise checkout gives up first, and never

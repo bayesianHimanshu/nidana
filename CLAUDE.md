@@ -11,9 +11,11 @@ over clever code.
   wait for an OK before changing anything.
 - Commit only. Never push, open pull requests or merge.
 - Run `make check` before every commit. Do not commit if it fails.
-- Standard library only. Ask before adding any dependency. The one approved so
-  far is `github.com/jackc/pgx/v5`, with what it needs, and only for code in
-  `shop/`. `internal/boundary_test.go` keeps it out of Nidana's own code.
+- Standard library only. Ask before adding any dependency. Two are approved so
+  far, with what they need, and only for code in `shop/`:
+  `github.com/jackc/pgx/v5` and `github.com/prometheus/client_golang`.
+  `internal/boundary_test.go` keeps them out of Nidana's own code, which
+  includes `internal/serve`.
 
 ## Keeping the answer hidden
 

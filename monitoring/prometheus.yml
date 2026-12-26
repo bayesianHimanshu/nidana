@@ -1,0 +1,36 @@
+# What Prometheus collects, and how long it keeps it. After a change, run
+# "make deploy-monitoring", which checks this file first.
+global:
+  scrape_interval: 15s
+
+storage:
+  tsdb:
+    retention:
+      time: 7d
+      # Whichever comes first. The volume is 2Gi, but local-path does not enforce
+      # that, so this is what really stops Prometheus from filling the node's
+      # disk. It leaves room for the newest data, which can briefly go over it.
+      size: 1GB
+
+scrape_configs:
+  - job_name: shop
+    # Ask Kubernetes for the pods, not for the Services: a Service would lead to
+    # only one of its pods each time.
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [shop]
+    relabel_configs:
+      # Our services call their port "http". Postgres does not, so this leaves it
+      # out.
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        regex: http
+        action: keep
+      # Pods that have ended stay in the list for a while.
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Succeeded|Failed
+        action: drop
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: service
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod

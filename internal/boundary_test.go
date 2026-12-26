@@ -42,6 +42,8 @@ func mayNotDepend(owner, target string) string {
 		return "only shop code may use shop code"
 	case inModule(owner) && !inShop(owner) && strings.HasPrefix(target, "github.com/jackc/"):
 		return "only shop code may use the Postgres driver"
+	case inModule(owner) && !inShop(owner) && strings.HasPrefix(target, "github.com/prometheus/"):
+		return "only shop code may use the Prometheus library"
 	}
 	return ""
 }
@@ -70,6 +72,7 @@ func TestViolations(t *testing.T) {
 		checkout = module + "/shop/checkout"
 		web      = module + "/shop/internal/web"
 		pgx      = "github.com/jackc/pgx/v5"
+		prom     = "github.com/prometheus/client_golang/prometheus"
 	)
 	tests := []struct {
 		name  string
@@ -89,6 +92,9 @@ func TestViolations(t *testing.T) {
 		{"Nidana uses the Postgres driver", map[string][]string{nidana: {pgx}}, 1},
 		{"Nidana uses the Postgres driver through another package", map[string][]string{snow: {"example.com/x"}, "example.com/x": {pgx + "/pgxpool"}}, 1},
 		{"serve uses the Postgres driver, and the shop uses serve", map[string][]string{checkout: {serve}, serve: {pgx}}, 1},
+		{"shop uses the Prometheus library", map[string][]string{checkout: {prom}}, 0},
+		{"Nidana uses the Prometheus library", map[string][]string{nidana: {prom}}, 1},
+		{"serve uses the Prometheus library, and the shop uses serve", map[string][]string{checkout: {serve}, serve: {prom}}, 1},
 		{"Nidana uses the hidden answer", map[string][]string{nidana: {snow}, snow: {inject}}, 2},
 	}
 	for _, tt := range tests {

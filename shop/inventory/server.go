@@ -7,13 +7,15 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/shop/internal/api"
 	"github.com/bayesianHimanshu/nidana/shop/internal/database"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/web"
 )
 
 type server struct {
-	db    *database.DB
-	stock *stock
-	log   *slog.Logger
+	db      *database.DB
+	stock   *stock
+	metrics *metrics.Service
+	log     *slog.Logger
 }
 
 func (s *server) routes() http.Handler {
@@ -22,7 +24,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("DELETE /reservations/{order_id}", s.handleRelease)
 	mux.HandleFunc("GET /healthz", web.Health)
 	mux.HandleFunc("GET /readyz", s.db.Ready)
-	return web.KeepRequestID(mux)
+	mux.Handle("GET /metrics", s.metrics.Handler())
+	return web.KeepRequestID(s.metrics.CountRequests(mux))
 }
 
 func (s *server) handleReserve(w http.ResponseWriter, r *http.Request) {

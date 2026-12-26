@@ -28,14 +28,15 @@ const StatusClientGone = 499
 
 // Client calls one service.
 type Client struct {
-	service string // such as "payments", for errors
+	service string // such as "payments", for errors and metrics
 	baseURL string
+	metrics *Metrics
 	HTTP    *http.Client // makes the requests; tests replace it
 }
 
 // New returns a client for the service at baseURL, such as
-// "http://127.0.0.1:8093".
-func New(service, baseURL string) (*Client, error) {
+// "http://127.0.0.1:8093". It counts its calls in m.
+func New(service, baseURL string, m *Metrics) (*Client, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("URL of %s: %w", service, err)
@@ -43,7 +44,8 @@ func New(service, baseURL string) (*Client, error) {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("URL of %s: %q must look like http://host:port", service, baseURL)
 	}
-	return &Client{service: service, baseURL: baseURL, HTTP: &http.Client{}}, nil
+	m.start(service)
+	return &Client{service: service, baseURL: baseURL, metrics: m, HTTP: &http.Client{}}, nil
 }
 
 // Kind is the way a call failed.
@@ -58,6 +60,12 @@ const (
 	Cut                   // the connection broke before the whole answer arrived
 	Cancelled             // whoever called us hung up
 )
+
+// kindNames are the values of the label "outcome". They must stay in the same
+// order as the kinds above.
+var kindNames = [...]string{"not sent", "refused", "bad answer", "timed out", "cut", "cancelled"}
+
+func (k Kind) String() string { return kindNames[k] }
 
 // Error is a failed call.
 type Error struct {
@@ -125,12 +133,20 @@ func (e *Error) Reply() (status int, code, message string) {
 }
 
 // Do calls the service and waits at most timeout for the whole answer. It
-// sends in as JSON and reads the answer into out. Either may be nil. It passes
-// on the request ID in ctx. It never tries again by itself.
+// sends in as JSON and reads the answer into out. Then check looks at what is
+// in out: if it returns an error, the call failed as a BadAnswer. All three may
+// be nil. Do passes on the request ID in ctx. It never tries again by itself.
 //
 // It returns *Error, not error, so callers can use its methods directly. Keep
 // it in a variable of that type: a nil *Error stored in an error is not nil.
-func (c *Client) Do(ctx context.Context, timeout time.Duration, method, path string, in, out any) *Error {
+func (c *Client) Do(ctx context.Context, timeout time.Duration, method, path string, in, out any, check func() error) *Error {
+	start := time.Now()
+	err := c.do(ctx, timeout, method, path, in, out, check)
+	c.metrics.count(c.service, err, time.Since(start))
+	return err
+}
+
+func (c *Client) do(ctx context.Context, timeout time.Duration, method, path string, in, out any, check func() error) *Error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -177,16 +193,15 @@ func (c *Client) Do(ctx context.Context, timeout time.Duration, method, path str
 	}
 	if out != nil {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return c.BadAnswer(err)
+			return &Error{Service: c.service, Kind: BadAnswer, Err: err}
+		}
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return &Error{Service: c.service, Kind: BadAnswer, Err: err}
 		}
 	}
 	return nil
-}
-
-// BadAnswer returns the error for an answer that reports success but makes no
-// sense. Callers use it for what they check themselves.
-func (c *Client) BadAnswer(err error) *Error {
-	return &Error{Service: c.service, Kind: BadAnswer, Err: err}
 }
 
 // broken works out why there was no complete answer.

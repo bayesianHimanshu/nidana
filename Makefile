@@ -14,10 +14,11 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
 # The programs we put in containers. Nidana's are in cmd/, and each has a file
-# in deploy/. The shop's are in shop/, and each has a file in shop/deploy/.
+# in deploy/. The shop's are in shop/, and each has a file in shop/deploy/. The
+# shop's customers are apart, in shop/traffic/.
 NIDANA_PROGRAMS := fakesnow collector-changes collector-owners
 SHOP_PROGRAMS   := storefront catalog checkout payments inventory
-PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS))
+PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS) traffic)
 
 REGISTRY := ghcr.io/bayesianhimanshu/nidana
 COMMIT   := $(shell git rev-parse --short HEAD)
@@ -33,7 +34,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop images load deploy deploy-shop forward forward-shop undeploy undeploy-shop shop-secret tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop deploy-monitoring deploy-traffic check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring undeploy-traffic shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -72,6 +73,11 @@ dev:
 dev-shop:
 	@scripts/dev-shop.sh
 
+# Send steady traffic to "make dev-shop", from another terminal. It refuses to
+# send any to the cluster through "make forward-shop".
+dev-traffic:
+	@scripts/dev-traffic.sh
+
 # Build an image of each program, tagged with the current commit. Refuse if
 # there are uncommitted or untracked files, so a tag always matches its code.
 images:
@@ -88,16 +94,29 @@ images:
 
 # Copy the images to each node and import them there.
 load:
-	@scripts/load.sh "$(NODES)" $(foreach program,$(NIDANA_PROGRAMS) $(SHOP_PROGRAMS),$(REGISTRY)/$(program):$(TAG))
+	@scripts/load.sh "$(NODES)" $(foreach package,$(PACKAGES),$(REGISTRY)/$(notdir $(package)):$(TAG))
 
-# Deploy Nidana, or the shop. Each has its own namespace, and these targets
-# never touch the other one.
+# Deploy Nidana, or the shop. Each has its own namespace, and each target
+# touches only its own.
 deploy:
 	@scripts/deploy.sh $(KUBECONFIG_FILE) nidana deploy $(TAG) $(addprefix deployment/,$(NIDANA_PROGRAMS))
 
 deploy-shop:
 	@scripts/shop-secret.sh check $(KUBECONFIG_FILE)
 	@scripts/deploy.sh $(KUBECONFIG_FILE) shop shop/deploy $(TAG) statefulset/shop-postgres $(addprefix deployment/,$(SHOP_PROGRAMS))
+
+# Prometheus, which the nodes pull from Docker Hub. It finds the shop's pods with
+# rights that deploy-shop gives it, so it does not matter which one is first.
+deploy-monitoring: check-prometheus
+	@scripts/deploy.sh $(KUBECONFIG_FILE) monitoring monitoring none deployment/prometheus
+
+# Customers for the shop, at a steady rate. Without them it has nothing to do.
+deploy-traffic:
+	@scripts/deploy.sh $(KUBECONFIG_FILE) traffic shop/traffic/deploy $(TAG) deployment/traffic
+
+# Check Prometheus' configuration, without the cluster.
+check-prometheus:
+	@scripts/check-prometheus.sh
 
 # Make up the passwords for the shop's Postgres and store them in the cluster.
 # Run it once, before the first "make deploy-shop".
@@ -112,6 +131,10 @@ forward:
 forward-shop:
 	@scripts/forward.sh $(KUBECONFIG_FILE) shop storefront:8090
 
+# And for Prometheus, which has a web page: http://127.0.0.1:9090
+forward-monitoring:
+	@scripts/forward.sh $(KUBECONFIG_FILE) monitoring prometheus:9090
+
 # Delete one namespace and everything in it, and nothing else.
 undeploy:
 	$(KUBECTL) delete namespace nidana --ignore-not-found
@@ -121,6 +144,13 @@ undeploy-shop:
 	@echo "This also deletes the shop's database: all stock, reservations and charges, and the passwords."
 	$(KUBECTL) delete namespace shop --ignore-not-found
 
+undeploy-monitoring:
+	@echo "This also deletes all metrics that Prometheus has collected."
+	$(KUBECTL) delete namespace monitoring --ignore-not-found
+
+undeploy-traffic:
+	$(KUBECTL) delete namespace traffic --ignore-not-found
+
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK)
 
 $(GOLANGCI_LINT):
@@ -129,6 +159,6 @@ $(GOLANGCI_LINT):
 $(GOVULNCHECK):
 	GOBIN=$(CURDIR)/$(dir $@) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
-# Removes only the locally installed tools and what "make dev" and "make dev-shop" built.
+# Removes only the locally installed tools and what the "make dev" targets built.
 clean:
 	rm -rf ./bin

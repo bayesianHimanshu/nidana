@@ -16,6 +16,7 @@ import (
 
 	"github.com/bayesianHimanshu/nidana/internal/serve"
 	"github.com/bayesianHimanshu/nidana/shop/internal/call"
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
 	"github.com/bayesianHimanshu/nidana/shop/internal/timeout"
 )
 
@@ -40,11 +41,13 @@ func main() {
 
 // run serves storefront on addr until ctx is cancelled.
 func run(ctx context.Context, log *slog.Logger, addr, catalogURL, checkoutURL string) error {
-	catalog, err := call.New("catalog", catalogURL)
+	m := metrics.New()
+	calls := call.NewMetrics(m.Registry)
+	catalog, err := call.New("catalog", catalogURL, calls)
 	if err != nil {
 		return err
 	}
-	checkout, err := call.New("checkout", checkoutURL)
+	checkout, err := call.New("checkout", checkoutURL, calls)
 	if err != nil {
 		return err
 	}
@@ -53,6 +56,7 @@ func run(ctx context.Context, log *slog.Logger, addr, catalogURL, checkoutURL st
 		checkout:        checkout,
 		catalogTimeout:  timeout.Catalog,
 		checkoutTimeout: timeout.Checkout,
+		metrics:         m,
 		log:             log,
 	}
 	return serve.Run(ctx, log, "storefront", addr, s.routes(), "catalog_url", catalogURL, "checkout_url", checkoutURL)

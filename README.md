@@ -45,7 +45,8 @@ not be checked. Flags go before the service name.
 
 The made-up shop that Nidana will investigate is five small services and a
 Postgres database. Start them with `make dev-shop`, which needs nerdctl. It can
-run beside `make dev`. See [shop/README.md](shop/README.md).
+run beside `make dev`. `make dev-traffic` sends it customers. See
+[shop/README.md](shop/README.md), which also says how to read its metrics.
 
 ## Check it
 
@@ -60,19 +61,23 @@ message that says so. To use your own, see `scripts/with-postgres.sh`.
 ## Run it on Kubernetes
 
 This runs fakesnow and the two collectors in a namespace called `nidana`, and
-the shop in a namespace called `shop`. You need nerdctl with BuildKit, kubectl,
+the shop in a namespace called `shop`. Prometheus is in `monitoring`, and the
+made-up customers are in `traffic`. You need nerdctl with BuildKit, kubectl,
 and a cluster whose workers are Multipass VMs called `w1` and `w2`, with a
 storage class called `local-path`. There is no registry: our images are copied
-to the VMs. Only Postgres comes from Docker Hub.
+to the VMs. Only Postgres and Prometheus come from Docker Hub.
 
 ```
-make images        # build all eight images, tagged with the current commit
-make load          # copy them to w1 and w2
-make deploy        # deploy Nidana and wait until it is ready
-make shop-secret   # make up the shop's database passwords; needed only once
-make deploy-shop   # the same as deploy, for the shop
-make forward       # reach both collectors from this machine; Ctrl+C stops
-make forward-shop  # reach the shop at http://127.0.0.1:8090; Ctrl+C stops
+make images              # build all nine images, tagged with the current commit
+make load                # copy them to w1 and w2
+make deploy              # deploy Nidana and wait until it is ready
+make shop-secret         # make up the shop's database passwords; needed only once
+make deploy-shop         # the same as deploy, for the shop
+make deploy-monitoring   # Prometheus, which collects the shop's metrics
+make deploy-traffic      # customers, who visit the shop from then on
+make forward             # reach both collectors from this machine; Ctrl+C stops
+make forward-shop        # reach the shop at http://127.0.0.1:8090; Ctrl+C stops
+make forward-monitoring  # reach Prometheus at http://127.0.0.1:9090; Ctrl+C stops
 ```
 
 While `make forward` runs, `nidana investigate` works as above, in another
@@ -81,15 +86,24 @@ the same reason, stop `make dev-shop` before `make forward-shop`.
 
 - `make images` refuses to run with uncommitted changes, so a tag always
   matches its code.
-- `make load` and both deploy targets use the current commit as the tag. If you
-  have committed since you built, build and load again, or name the older tag:
-  `make deploy TAG=<commit>`.
+- `make load`, `deploy`, `deploy-shop` and `deploy-traffic` use the current commit
+  as the tag. If you have committed since you built, build and load again, or name
+  the older tag: `make deploy TAG=<commit>`.
 - The cluster is always the one in `~/.kube/nidana.conf`. To use another file:
   `make deploy KUBECONFIG_FILE=<file>`.
 - `make undeploy` deletes the `nidana` namespace and everything in it.
 - `make undeploy-shop` does the same for the `shop` namespace. **That deletes
   the shop's database too:** all stock, reservations, charges and passwords. Run
   `make shop-secret` again before the next `make deploy-shop`.
+- `make undeploy-monitoring` deletes the `monitoring` namespace. **That deletes
+  all metrics collected so far.** They are kept for 7 days, or 1 GB if that is
+  reached first.
+- `make undeploy-traffic` stops the customers, and deletes nothing of the shop.
+- To change what Prometheus does, edit `monitoring/prometheus.yml` and run
+  `make deploy-monitoring` again. It checks the file, then starts a new pod. For
+  that short time, no metrics are collected.
+- If you deployed the shop before it had `monitoring-access.yaml`, run
+  `make deploy-shop` again, or Prometheus may not look for its pods.
 - `make shop-secret` never changes passwords that exist. Do not delete only the
   Secret `shop-postgres`: Postgres sets its passwords once, when its volume is
   empty, so new ones would not work.
