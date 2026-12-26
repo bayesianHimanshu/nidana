@@ -19,6 +19,20 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        # postgres:18-trixie. Keep it the same as in shop/deploy/postgres.yaml.
+        image: docker.io/library/postgres@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        env:
+          # No password, so none is in this file. Only this job can reach it.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -q -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      SHOP_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       # Actions are pinned to a commit, with the version in a comment.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,8 +42,19 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # There is no go.sum yet (no dependencies), so key the cache on go.mod.
-          cache-dependency-path: go.mod
+          # go.sum changes whenever a dependency does, so key the cache on it.
+          cache-dependency-path: go.sum
+
+      # The same databases and roles as in the cluster. The passwords are made
+      # up here and end with the job.
+      - name: Set up the test databases
+        run: |
+          INVENTORY_DB_PASSWORD=$(openssl rand -hex 24)
+          PAYMENTS_DB_PASSWORD=$(openssl rand -hex 24)
+          export INVENTORY_DB_PASSWORD PAYMENTS_DB_PASSWORD
+          echo "INVENTORY_DB_PASSWORD=$INVENTORY_DB_PASSWORD" >> "$GITHUB_ENV"
+          echo "PAYMENTS_DB_PASSWORD=$PAYMENTS_DB_PASSWORD" >> "$GITHUB_ENV"
+          psql "$SHOP_TEST_DATABASE_URL" -f shop/deploy/postgres-init.sql
 
       - name: make check
         run: make check

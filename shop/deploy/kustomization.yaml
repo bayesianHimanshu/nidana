@@ -8,8 +8,15 @@ namespace: shop
 
 resources:
   - namespace.yaml
+  - postgres.yaml
   - storefront.yaml
   - catalog.yaml
   - checkout.yaml
   - payments.yaml
   - inventory.yaml
+
+# Holds the script that Postgres runs once, when its volume is still empty.
+configMapGenerator:
+  - name: shop-postgres-init
+    files:
+      - postgres-init.sql

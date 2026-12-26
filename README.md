@@ -43,22 +43,34 @@ not be checked. Flags go before the service name.
 
 ## The shop
 
-The made-up shop that Nidana will investigate is five small services. Start
-them with `make dev-shop`; it can run beside `make dev`. See
-[shop/README.md](shop/README.md).
+The made-up shop that Nidana will investigate is five small services and a
+Postgres database. Start them with `make dev-shop`, which needs nerdctl. It can
+run beside `make dev`. See [shop/README.md](shop/README.md).
+
+## Check it
+
+```
+make check
+```
+
+The shop's tests need a real Postgres. `make check` and `make test` start one in
+a container and remove it afterwards, so plain `go test ./...` fails with a
+message that says so. To use your own, see `scripts/with-postgres.sh`.
 
 ## Run it on Kubernetes
 
 This runs fakesnow and the two collectors in a namespace called `nidana`, and
 the shop in a namespace called `shop`. You need nerdctl with BuildKit, kubectl,
-and a cluster whose workers are Multipass VMs called `w1` and `w2`. There is no
-registry: the images are copied to the VMs.
+and a cluster whose workers are Multipass VMs called `w1` and `w2`, with a
+storage class called `local-path`. There is no registry: our images are copied
+to the VMs. Only Postgres comes from Docker Hub.
 
 ```
 make images        # build all eight images, tagged with the current commit
 make load          # copy them to w1 and w2
 make deploy        # deploy Nidana and wait until it is ready
-make deploy-shop   # the same for the shop
+make shop-secret   # make up the shop's database passwords; needed only once
+make deploy-shop   # the same as deploy, for the shop
 make forward       # reach both collectors from this machine; Ctrl+C stops
 make forward-shop  # reach the shop at http://127.0.0.1:8090; Ctrl+C stops
 ```
@@ -75,7 +87,12 @@ the same reason, stop `make dev-shop` before `make forward-shop`.
 - The cluster is always the one in `~/.kube/nidana.conf`. To use another file:
   `make deploy KUBECONFIG_FILE=<file>`.
 - `make undeploy` deletes the `nidana` namespace and everything in it.
-  `make undeploy-shop` does the same for the `shop` namespace.
+- `make undeploy-shop` does the same for the `shop` namespace. **That deletes
+  the shop's database too:** all stock, reservations, charges and passwords. Run
+  `make shop-secret` again before the next `make deploy-shop`.
+- `make shop-secret` never changes passwords that exist. Do not delete only the
+  Secret `shop-postgres`: Postgres sets its passwords once, when its volume is
+  empty, so new ones would not work.
 
 If a pod shows `ErrImageNeverPull`, the image with that tag is not on the node
 the pod runs on. The deploy targets print the tag. Run `make load` for that tag,

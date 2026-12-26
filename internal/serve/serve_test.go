@@ -72,6 +72,8 @@ func TestLogRequestsHealthChecks(t *testing.T) {
 	}{
 		{"health check that succeeds", "/healthz", http.StatusOK, false},
 		{"health check that fails", "/healthz", http.StatusServiceUnavailable, true},
+		{"readiness check that succeeds", "/readyz", http.StatusOK, false},
+		{"readiness check that fails", "/readyz", http.StatusServiceUnavailable, true},
 		{"health check with the wrong method", "/healthz", http.StatusMethodNotAllowed, true},
 		{"any other path", "/collect", http.StatusOK, true},
 		{"path that only starts the same", "/healthz/x", http.StatusOK, true},

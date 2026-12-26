@@ -38,6 +38,13 @@ func TestDoFailures(t *testing.T) {
 		{"internal error", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}, Refused, true, http.StatusBadGateway},
+		{"down, and says so", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":"service_down"}`)
+		}, Refused, false, http.StatusServiceUnavailable},
+		{"503 that is not ours", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}, Refused, true, http.StatusBadGateway},
 		{"success that is not JSON", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, "hello")
 		}, BadAnswer, true, http.StatusBadGateway},

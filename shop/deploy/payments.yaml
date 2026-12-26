@@ -5,8 +5,6 @@ metadata:
   labels:
     app.kubernetes.io/name: payments
 spec:
-  # Keep this at 1. It remembers charges in memory, so two pods could charge an
-  # order twice.
   replicas: 1
   selector:
     matchLabels:
@@ -29,15 +27,31 @@ spec:
           imagePullPolicy: Never
           args:
             - -addr=:8093
+          env:
+            - name: PGHOST
+              value: shop-postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGUSER
+              value: payments
+            - name: PGDATABASE
+              value: payments
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shop-postgres
+                  key: payments-password
           ports:
             - name: http
               containerPort: 8093
-          # Not ready: the Service sends no traffic to the pod.
+          # Not ready: the Service sends no traffic to the pod. It is ready once
+          # its tables exist, and stays so if Postgres goes down later.
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: http
-          # Not alive, three times in a row: the container is restarted.
+          # Not alive, three times in a row: the container is restarted. This does
+          # not look at Postgres, because a restart here would not repair it.
           livenessProbe:
             httpGet:
               path: /healthz
