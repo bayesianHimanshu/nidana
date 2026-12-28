@@ -50,7 +50,7 @@ func TestImageScript(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	commit, tag, err := checkoutDiscount.release(repo.tag)
+	commit, tag, err := checkoutDiscount.commitAndTag(repo.tag)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +107,8 @@ func TestImageScriptRefuses(t *testing.T) {
 
 func TestReleaseRefusesOtherTags(t *testing.T) {
 	for _, tag := range []string{"", "latest", "GIT_COMMIT", "abc", "0123456-dirty"} {
-		if _, _, err := checkoutDiscount.release(tag); err == nil {
-			t.Errorf("release(%q) gave no error", tag)
+		if _, _, err := checkoutDiscount.commitAndTag(tag); err == nil {
+			t.Errorf("commitAndTag(%q) gave no error", tag)
 		}
 	}
 }

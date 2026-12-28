@@ -38,7 +38,7 @@ if [[ ! $current =~ ^[0-9a-f]{7,40}$ ]] || ! git rev-parse --verify --quiet "$cu
 	exit 1
 fi
 
-# The injector works out the commit in the same way; see release in
+# The injector works out the commit in the same way; see commitAndTag in
 # internal/inject/release.go. The new tag is as long as the current one.
 commit=$({ printf '%s\n' "$current"; cat "$patch"; } | sha1sum)
 tag=${commit:0:${#current}}
