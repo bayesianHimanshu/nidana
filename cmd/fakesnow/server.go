@@ -20,8 +20,9 @@ const defaultLimit = 10000
 // There is no login yet. Anyone who can reach the server can read
 // everything in it, which is fine for made-up data on a local machine.
 type server struct {
-	tables map[string]*table
-	log    *slog.Logger
+	tables       map[string]*table
+	extraChanges string // file with extra changes, read on each request; "" if there is none
+	log          *slog.Logger
 }
 
 // routes returns the handler for every path fakesnow serves.
@@ -134,14 +135,24 @@ func (s *server) allowGET(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // table looks up the table named in the path. If there is none, it writes a
-// 404 and returns false.
+// 404 and returns false. Changes include the extra ones; if those cannot be
+// read, it writes a 500 and returns false.
 func (s *server) table(w http.ResponseWriter, r *http.Request) (*table, bool) {
 	name := r.PathValue("table")
 	tbl, ok := s.tables[name]
 	if !ok {
 		s.writeError(w, http.StatusNotFound, "Invalid table "+name, "fakesnow has no table called "+strconv.Quote(name))
+		return nil, false
 	}
-	return tbl, ok
+	if name == "change_request" {
+		var err error
+		if tbl, err = s.changesWithExtra(); err != nil {
+			s.log.Error("cannot read the changes", "error", err)
+			s.writeError(w, http.StatusInternalServerError, "Cannot read the changes", err.Error())
+			return nil, false
+		}
+	}
+	return tbl, true
 }
 
 // checkParams fails if the URL has a parameter not in allowed, or gives a
