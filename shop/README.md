@@ -212,6 +212,9 @@ The limit is `shop_db_connections_limit`, which is 5; at the limit, requests wai
 max by (service, pod) (max_over_time(shop_db_connections_in_use[1m]))
 ```
 
+`nidana investigate payments` shows such numbers for one service, by route and
+outcome, next to what they usually are. See [State and numbers](../README.md#state-and-numbers).
+
 With the default traffic and nothing wrong, they looked like this for five
 minutes of `make dev-shop`. In the cluster, the durations will be different:
 

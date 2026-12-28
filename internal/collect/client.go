@@ -22,9 +22,9 @@ import (
 // slow" error reach us, which says more than a timeout on our side would.
 const Timeout = 10 * time.Second
 
-// maxBody is the most we read of one answer, in bytes. A collector reads up
+// MaxBody is the most we read of one answer, in bytes. A collector reads up
 // to 4 MiB from ServiceNow and adds its own fields to each record.
-const maxBody = 8 << 20 // 8 MiB
+const MaxBody = 8 << 20 // 8 MiB
 
 // ErrUnknownService means the service does not exist, according to every
 // collector that answered.
@@ -112,12 +112,12 @@ func (c *Client) call(ctx context.Context, req Request) ([]incident.Evidence, er
 	defer func() { _ = resp.Body.Close() }() // we only read, so a failed close loses nothing
 
 	// Read one byte more than allowed, to notice an answer that is too big.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading its answer: %w", err)
 	}
-	if len(body) > maxBody {
-		return nil, fmt.Errorf("its answer is bigger than %d bytes", maxBody)
+	if len(body) > MaxBody {
+		return nil, fmt.Errorf("its answer is bigger than %d bytes", MaxBody)
 	}
 	return c.parse(resp, body, req.Service)
 }
@@ -179,8 +179,15 @@ func (c *Client) parseEvidence(raw json.RawMessage, service string) (incident.Ev
 		return e, fmt.Errorf("it is about service %q, not %q", e.Fact.ServiceID, service)
 	}
 
+	if err := e.Fact.Check(); err != nil {
+		return e, err
+	}
 	switch e.Fact.Kind {
 	case incident.FactOwner:
+	case incident.FactState, incident.FactMetric:
+		if e.Query == "" || len(e.Raw) == 0 {
+			return e, errors.New("it does not say what was asked and what the source answered")
+		}
 	case incident.FactChange:
 		// A null end means "still in progress". A missing end also decodes to
 		// nil, so look at the JSON again to tell the two apart: a RawMessage

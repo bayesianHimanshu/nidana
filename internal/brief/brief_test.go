@@ -11,13 +11,13 @@ import (
 
 var until = time.Date(2026, time.December, 24, 16, 30, 0, 0, time.UTC)
 
-// testRun returns a run that asked both collectors and got no gaps.
+// testRun returns a run that asked all collectors and got no gaps.
 func testRun() evidence.Run {
 	return evidence.Run{
 		Service:    "checkout",
 		Since:      until.Add(-24 * time.Hour),
 		Until:      until,
-		Collectors: []string{"changes", "owners"},
+		Collectors: []string{"changes", "owners", "metrics"},
 	}
 }
 
@@ -44,10 +44,23 @@ func write(t *testing.T, run evidence.Run, items []incident.Evidence, savedTo st
 
 func TestWriteWholeBrief(t *testing.T) {
 	end := until.Add(-2 * time.Hour)
+	orders := incident.Of{Method: "POST", Route: "/orders"}
+	slow := number("E7", incident.MetricDuration, orders, 0, 0, 0, 0)
+	bucket := between(0.01, 0.025)
+	now := between(2, 4)
+	slow.Fact.Metric.Now, slow.Fact.Metric.Requests = &now, ptr(int64(118))
+	slow.Fact.Metric.Usual, slow.Fact.Metric.Earlier = &incident.Usual{Median: bucket, Lowest: bucket, Highest: bucket}, 200
 	got := write(t, testRun(), []incident.Evidence{
 		change("E1", "CHG1", 3*time.Hour, &end),
 		change("E2", "CHG2", time.Hour, nil), // newer, so it comes first
 		owner("E3", "Checkout", "checkout-oncall@shop.example"),
+		state("E4", incident.StateAnswering, until, &until),
+		number("E5", incident.MetricRequests, orders, 0.4, 0.38, 0.2, 0.45),
+		number("E6", incident.MetricErrorShare, orders, 0.0004, 0, 0, 0.021),
+		slow,
+		number("E8", incident.MetricFailedCalls, incident.Of{Target: "payments", Outcome: "timed out"}, 0.01, 0, 0, 0),
+		number("E9", incident.MetricFailedCalls, incident.Of{Target: "payments", Outcome: "not sent"}, 0, 0, 0, 0),
+		number("E10", incident.MetricFailedCalls, incident.Of{Target: "payments", Outcome: "refused"}, 0, 0, 0, 0),
 	}, "runs/x")
 
 	want := `Service: checkout
@@ -55,6 +68,22 @@ Window:  2026-12-23 16:30:00 to 2026-12-24 16:30:00 UTC (24h)
 
 Owner
   [E3] Checkout, on call: checkout-oncall@shop.example
+
+State at 2026-12-24 16:30:00 UTC
+  [E4] checkout-1: answering
+
+Numbers: the last 5m, then usual (lowest to highest) from up to 287 earlier values
+  Requests it answers: POST /orders
+    [E5] requests a second  0.4                      usual 0.38 (0.2 to 0.45)
+    [E6] 5xx answers        under 0.1%               usual 0% (0% to 2.1%)
+    [E7] 95th percentile    2s to 4s (118 requests)  usual 10ms to 25ms (always), from 200 values
+  Failed calls it makes, a second
+    [E8] to payments, timed out  0.01  usual 0 (always)
+    [E9-E10] to payments, not sent, refused: 0 now and in all earlier values
+  Calls made to it, a second, counted by the caller
+    Prometheus has no calls made to it in this window
+  Database
+    Prometheus has no database numbers in this window
 
 Changes, newest first
   [E2] CHG2  config   started 2026-12-24 15:30:00 UTC, STILL IN PROGRESS
@@ -111,8 +140,19 @@ func TestWriteCases(t *testing.T) {
 		},
 		{
 			name: "gap from a collector without a section",
-			edit: gap("metrics", "it is down"),
-			want: []string{"Gaps\n  could not check metrics, because: it is down"},
+			edit: gap("logs", "it is down"),
+			want: []string{"Gaps\n  could not check logs, because: it is down"},
+		},
+		{
+			name:    "metrics failed",
+			edit:    gap("metrics", "it is down"),
+			want:    []string{"State and numbers\n  could not check the state and numbers, because: it is down\n"},
+			wantNot: []string{"Gaps", "gone", "Numbers:"},
+		},
+		{
+			name:    "metrics does not know the service",
+			want:    []string{"State and numbers\n  Prometheus has not seen this service in the 7 days"},
+			wantNot: []string{"could not check", "gone", "Numbers:"},
 		},
 		{
 			name: "unknown service",

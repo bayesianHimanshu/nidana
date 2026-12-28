@@ -16,7 +16,7 @@ SHELL := bash
 # The programs we put in containers. Nidana's are in cmd/, and each has a file
 # in deploy/. The shop's are in shop/, and each has a file in shop/deploy/. The
 # shop's customers are apart, in shop/traffic/.
-NIDANA_PROGRAMS := fakesnow collector-changes collector-owners
+NIDANA_PROGRAMS := fakesnow collector-changes collector-owners collector-metrics
 SHOP_PROGRAMS   := storefront catalog checkout payments inventory
 PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS) traffic)
 
@@ -64,7 +64,7 @@ vuln: $(GOVULNCHECK)
 build:
 	go build ./...
 
-# Start fakesnow and both collectors on this machine. Ctrl+C stops them all.
+# Start fakesnow and the collectors on this machine. Ctrl+C stops them all.
 dev:
 	@scripts/dev.sh
 
@@ -123,9 +123,9 @@ check-prometheus:
 shop-secret:
 	@scripts/shop-secret.sh create $(KUBECONFIG_FILE)
 
-# Make both collectors in the cluster reachable from this machine.
+# Make the collectors in the cluster reachable from this machine.
 forward:
-	@scripts/forward.sh $(KUBECONFIG_FILE) nidana collector-changes:8081 collector-owners:8082
+	@scripts/forward.sh $(KUBECONFIG_FILE) nidana collector-changes:8081 collector-owners:8082 collector-metrics:8083
 
 # The same for the shop's storefront. "make dev-shop" uses the same port.
 forward-shop:

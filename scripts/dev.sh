@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Builds and starts fakesnow and both collectors, and stops all of them on
+# Builds and starts fakesnow and the collectors, and stops all of them on
 # Ctrl+C. If one of them stops on its own, such as because its port is busy,
 # the others are stopped too. Use it through "make dev".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-go build -o bin/dev/ ./cmd/fakesnow ./cmd/collector-changes ./cmd/collector-owners
+go build -o bin/dev/ ./cmd/fakesnow ./cmd/collector-changes ./cmd/collector-owners ./cmd/collector-metrics
 
 pids=()
 stop_all() {
@@ -19,7 +19,10 @@ trap 'exit 0' INT TERM   # Ctrl+C is the normal way to end it
 bin/dev/fakesnow -addr 127.0.0.1:8080 & pids+=($!)
 bin/dev/collector-changes -addr 127.0.0.1:8081 -snow-url http://127.0.0.1:8080 & pids+=($!)
 bin/dev/collector-owners -addr 127.0.0.1:8082 -snow-url http://127.0.0.1:8080 & pids+=($!)
-echo "Starting fakesnow and both collectors. Press Ctrl+C to stop them."
+# It asks the Prometheus at port 9090, such as from "make forward-monitoring". If
+# there is none, it says so when it is asked, and the others work as usual.
+bin/dev/collector-metrics -addr 127.0.0.1:8083 -prometheus-url http://127.0.0.1:9090 & pids+=($!)
+echo "Starting fakesnow and the collectors. Press Ctrl+C to stop them."
 
 # Wait until any one of them stops. None should, before Ctrl+C.
 wait -n || true

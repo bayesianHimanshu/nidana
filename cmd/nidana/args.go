@@ -14,10 +14,11 @@ import (
 
 const usageLine = "Usage: nidana investigate [flags] <service>"
 
-// defaultCollectors are the two collectors as "make dev" starts them.
+// defaultCollectors are the collectors as "make dev" starts them.
 var defaultCollectors = []string{
 	"changes=http://127.0.0.1:8081",
 	"owners=http://127.0.0.1:8082",
+	"metrics=http://127.0.0.1:8083",
 }
 
 // options is what the command line asks for.
