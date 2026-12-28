@@ -34,7 +34,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load deploy deploy-shop deploy-monitoring deploy-traffic check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring undeploy-traffic shop-secret tools clean
+.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load fault-image deploy deploy-shop deploy-monitoring deploy-traffic check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring undeploy-traffic shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -95,6 +95,14 @@ images:
 # Copy the images to each node and import them there.
 load:
 	@scripts/load.sh "$(NODES)" $(foreach package,$(PACKAGES),$(REGISTRY)/$(notdir $(package)):$(TAG))
+
+# Build the image of a fault from the commit that checkout runs in the cluster now
+# plus a patch, and copy it to the nodes. This does not plant it. INJECTOR_DIR is
+# where the injector keeps its files; name another one there with -dir.
+FAULT        := checkout-discount
+INJECTOR_DIR := $(HOME)/.nidana-truth
+fault-image:
+	@scripts/fault-image.sh $(KUBECONFIG_FILE) "$(NODES)" $(REGISTRY) $(INJECTOR_DIR) $(FAULT)
 
 # Deploy Nidana, or the shop. Each has its own namespace, and each target
 # touches only its own.
