@@ -186,4 +186,64 @@ changes are no longer recent. Restart it to make them recent again:
 kubectl --kubeconfig ~/.kube/nidana.conf -n nidana rollout restart deployment/fakesnow
 ```
 
+## Plant a fault
+
+The injector releases a bad version of a service in the cluster, and puts the old
+one back afterwards. Like a real release, it leaves a change record in fakesnow. It
+runs on your machine and uses kubectl. So far there is one fault, a bad release of
+checkout.
+
+The cluster needs the traffic, Prometheus, and a fakesnow that can take a change
+record. If yours is older than this section, update it once:
+
+```
+make images load deploy
+```
+
+Then plant the fault, investigate it, and revert it:
+
+```
+go run ./cmd/injector list
+make fault-image                               # build the bad image and copy it to w1 and w2
+go run ./cmd/injector plant checkout-discount  # takes a few minutes
+go run ./cmd/injector status
+
+make forward                                   # in another terminal
+go run ./cmd/nidana investigate checkout       # wait about 5 minutes first, for the numbers
+
+go run ./cmd/injector revert                   # safe to run twice
+```
+
+- `make fault-image` takes the commit that checkout runs in the cluster and adds one
+  patch from `internal/inject`. It works in a temporary copy, not in your folder.
+- If planting fails or you press Ctrl+C, the injector undoes what it did. If that
+  fails too, it prints the commands that are left. After a crash, run `revert`.
+- `revert` restores checkout first. If fakesnow does not answer, it says that the
+  change record could not be confirmed as gone. Run it again later to finish.
+- If someone deployed another checkout in the meantime, such as with
+  `make deploy-shop`, `revert` leaves that one alone.
+- The cluster is the one in `~/.kube/nidana.conf`. To use another:
+  `make fault-image KUBECONFIG_FILE=<file>` and `injector -kubeconfig <file> plant ...`.
+
+The true causes are in `~/.nidana-truth`, one file for each incident, and they stay
+there after a revert, for scoring. A fault that was not fully planted leaves none.
+`active.json` in the same folder is what `revert` needs, so do not delete it.
+
+Known limits:
+
+- **The patch is public in this repository.** So the agent must never get access to
+  the repository, or to `~/.nidana-truth`. The rights of that folder keep out other
+  users, but not a program that runs as you.
+- **Prometheus remembers the fault after a revert,** for up to 7 days. If the window
+  of a later investigation includes it, the "highest" of the usual values can come
+  from the fault, and so can the middle one if the fault lasted long.
+- **The change record can stand out.** The rollout takes seconds, while the other
+  changes took 5 to 50 minutes. Their times also all have the same seconds, because
+  they count back from the start of fakesnow.
+- **Change numbers are used again.** After a revert, the next fault gets the same
+  number. The incident ID tells them apart.
+- **The time of the revert can be late.** If someone deployed another checkout, the
+  fault ended then, but the true cause has the time when you ran `revert`.
+- **Only one fault at a time,** and only from one machine.
+
 Licensed under the Apache License 2.0. See [LICENSE](LICENSE).
