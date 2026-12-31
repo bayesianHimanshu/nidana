@@ -8,7 +8,8 @@ It runs against a made-up online shop on Kubernetes. We plant the faults
 ourselves, so we can score how often the agent gets the answer right.
 
 Status: early. It can look up what changed on a service, who owns it, whether it
-answers, and its most important numbers. It does not work out a cause yet.
+answers, and its most important numbers. It can then ask Claude once for the likely
+cause, and check that the evidence behind the answer exists.
 
 ## Try it
 
@@ -63,6 +64,84 @@ Numbers: the last 5m, then usual (lowest to highest) from up to 6 earlier values
 E1, E2 and so on are pieces of evidence. The folder has the full record behind
 each one in `evidence.json`, and `run.json` says what was asked and what could
 not be checked. Flags go before the service name.
+
+## Ask for the likely cause
+
+`nidana explain` reads a saved run, asks Claude once through
+[OpenRouter](https://openrouter.ai), checks the answer in code, and prints and saves
+it. It needs an API key in `OPENROUTER_API_KEY`. Set it like this, so that it does not
+end up in the history of your shell or in a file:
+
+```
+read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY   # paste the key, then Enter
+go run ./cmd/nidana explain runs/20261224T164819Z-checkout
+unset OPENROUTER_API_KEY                                   # when you are done
+```
+
+Give the key a spending limit at OpenRouter. This is what an answer looks like, here
+with a made-up one from the tests:
+
+```
+Service: catalog
+Window:  2026-12-23 16:30:00 to 2026-12-24 16:30:00 UTC (24h)
+
+Outcome: likely cause found (the model's confidence: medium)
+Suspected change: [E1] CHG7, config, started 2026-12-24 15:30:00 UTC
+
+Summary, in the model's own words, not checked
+  Pages of the catalog are slow since the page size was raised.
+
+Claims
+  [E1] The change that raised the page size is still in progress.
+  [E3] GET /products takes longer than ever before in this window.
+
+What the model could not check
+  Whether the database is slow.
+
+Next check for a person, suggested by the model
+  Compare the slowest queries before and after the change.
+
+What was checked: code made sure that the evidence behind each claim exists in
+this run. It did not check that the evidence supports the claim, or that the
+reasoning is right. Look at the evidence before you act.
+
+Model:  anthropic/made-up-model
+Tokens: 2100 in, 340 out
+Cost:   $0.00038
+Saved:  runs/20261224T163000Z-catalog/explain-20261224T163000Z.json
+```
+
+- **"Nothing looks wrong" and "not clear" are answers too,** and as good as a cause.
+- **The model is `anthropic/claude-haiku-5.5`.** To ask another: `explain -model <name>
+  <run folder>`. A call takes at most 3 minutes and 16,000 tokens, reasoning included.
+- **What is sent:** the window, every fact with its evidence ID, the summary and commit
+  of a change, the name of the team, and which collectors could not answer. The on-call
+  contact and the rest of the raw records are not. Only providers that say they do not
+  collect the text may answer.
+- **What is saved:** the prompt, the raw answer, the checked answer, the model, tokens
+  and cost, in a new file each time. A failed call is saved too, if a response came
+  back. If none did, it can still have cost money: look at OpenRouter.
+- **It tries again at most once,** and only if OpenRouter is busy and says to come back
+  within 30 seconds.
+
+What code does with the answer:
+
+| If | Then |
+|---|---|
+| a claim cites no evidence, or an ID that is not in this run | the claim is dropped, and counted |
+| no claim is left | a cause or "nothing wrong" becomes "not clear" |
+| the suspected change is not a change, or no claim that is left cites it | the same |
+| "nothing wrong" comes with a suspected change, a gap or an interrupted run | the same |
+
+What the check does **not** prove:
+
+- **That a claim is true.** It only proves that the evidence behind it exists. A claim
+  can cite a real number and still misread it.
+- **That the summary, the confidence and the next check are right.** They are the
+  model's own words. If the outcome became "not clear", the summary is not printed.
+- **That nobody misled the model.** Whoever can write a change record can write text for
+  the model in it. We keep that text apart and tell the model not to obey it, which
+  helps but is no guarantee.
 
 ## State and numbers
 
