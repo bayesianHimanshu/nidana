@@ -43,10 +43,10 @@ type Call struct {
 	MaxTokens int            `json:"max_tokens"`
 	Started   time.Time      `json:"started"`
 	Finished  time.Time      `json:"finished"`
-	Prompt    explain.Prompt `json:"prompt"`
-	Response  *llm.Response  `json:"response"` // with the raw answer, the model, the tokens and the cost; null if none came back
-	Checked   *check.Result  `json:"checked"`  // null if there is no answer
-	Error     string         `json:"error"`    // why there is no answer; empty if there is one
+	Prompt    explain.Prompt `json:"prompt,omitzero"` // the score saves it once for each run instead
+	Response  *llm.Response  `json:"response"`        // with the raw answer, the model, the tokens and the cost; null if none came back
+	Checked   *check.Result  `json:"checked"`         // null if there is no answer
+	Error     string         `json:"error"`           // why there is no answer; empty if there is one
 }
 
 // NewQuestion writes the question about a run. It returns an error if there is
