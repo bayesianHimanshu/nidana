@@ -86,7 +86,7 @@ func TestOnsetInPrompt(t *testing.T) {
 		}
 		return p.User
 	}
-	if got := send(); strings.Contains(got, "onset") {
+	if got := send(); strings.Contains(got, "onset") || strings.Contains(got, "first_counted") {
 		t.Errorf("no onset, but the prompt has one: %s", got)
 	}
 	m.Onset = &incident.Onset{
@@ -94,6 +94,10 @@ func TestOnsetInPrompt(t *testing.T) {
 		Before:  &incident.Spread{Lowest: 0, Highest: 0.1},
 	}
 	if got, want := send(), `"onset":{"between":{"after":"2026-12-24T16:10:00Z","by":"2026-12-24T16:20:00Z"},"unknown":"","before":{"lowest":0,"highest":0.1}}`; !strings.Contains(got, want) {
+		t.Errorf("the prompt does not contain %s: %s", want, got)
+	}
+	m.FirstCounted = &incident.Span{After: until.Add(-30 * time.Second), By: until.Add(-15 * time.Second)}
+	if got, want := send(), `"first_counted":{"after":"2026-12-24T16:29:30Z","by":"2026-12-24T16:29:45Z"}`; !strings.Contains(got, want) {
 		t.Errorf("the prompt does not contain %s: %s", want, got)
 	}
 }

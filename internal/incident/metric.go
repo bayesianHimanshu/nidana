@@ -100,6 +100,11 @@ type Metric struct {
 	// Onset says when the number left the range it was in before. It is left out
 	// if nothing shows that it did, and in runs saved before there were onsets.
 	Onset *Onset `json:"onset,omitempty"`
+	// FirstCounted is set if every value was 0 before the present ones: the two
+	// scrapes that the first event was counted between. It is much more exact than
+	// Onset. What is behind it can have begun a little earlier, because it takes a
+	// while until something is counted.
+	FirstCounted *Span `json:"first_counted,omitempty"`
 }
 
 // Of says what exactly was counted. Only the fields that make sense for the

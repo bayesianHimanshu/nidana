@@ -169,6 +169,18 @@ func TestOnsetText(t *testing.T) {
 	}
 }
 
+func TestFirstText(t *testing.T) {
+	e := number("E1", incident.MetricErrorShare, incident.Of{Method: "GET", Route: "/products"}, 0.5, 0, 0, 0)
+	if got := firstText(e.Fact); got != "" {
+		t.Errorf("not known, but got %q", got)
+	}
+	at := time.Date(2026, time.December, 24, 10, 19, 5, 0, time.UTC)
+	e.Fact.Time, e.Fact.Metric.FirstCounted = at.Add(time.Hour), &incident.Span{After: at, By: at.Add(15 * time.Second)}
+	if got, want := firstText(e.Fact), "; first counted between 10:19:05 and 10:19:20 UTC"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestConnectionsShowTheirLimit(t *testing.T) {
 	f := number("E1", incident.MetricConnections, incident.Of{}, 5, 1, 1, 2).Fact
 	f.Metric.Limit = ptr(5.0)

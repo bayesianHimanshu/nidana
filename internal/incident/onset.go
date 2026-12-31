@@ -57,11 +57,12 @@ var onsetMetrics = []string{
 // HasOnset reports whether we work out when this number left its range.
 func HasOnset(metric string) bool { return slices.Contains(onsetMetrics, metric) }
 
-// checkOnset returns an error if the onset contradicts itself or the number. at is
+// checkOnset returns an error if the onset, or the time of the first
+// event, contradicts itself or the number. at is
 // the time of the fact. Runs saved before there were onsets have none.
 func (m *Metric) checkOnset(name string, at time.Time) error {
-	o := m.Onset
-	if o == nil {
+	o, first := m.Onset, m.FirstCounted
+	if o == nil && first == nil {
 		return nil
 	}
 	if !HasOnset(name) {
@@ -69,6 +70,17 @@ func (m *Metric) checkOnset(name string, at time.Time) error {
 	}
 	if m.Now == nil {
 		return errors.New("an onset, but no number now")
+	}
+	if first != nil {
+		if err := first.check(at); err != nil {
+			return fmt.Errorf("when it was first counted: %w", err)
+		}
+		if m.Now.From == 0 || (o != nil && o.Before != nil && o.Before.Highest > 0) {
+			return errors.New("it was first counted, but is 0 now or was not 0 before")
+		}
+	}
+	if o == nil {
+		return nil
 	}
 	if (o.Between == nil) != (o.Unknown != OnsetKnown) || (o.Between == nil) != (o.Before == nil) {
 		return fmt.Errorf("an onset must have either its times and the range before, or a reason why not, but the reason is %q", o.Unknown)

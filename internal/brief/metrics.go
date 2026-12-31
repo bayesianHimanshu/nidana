@@ -103,7 +103,7 @@ func writeNumbers(b *strings.Builder, title string, numbers []incident.Evidence,
 			writeZeros(w, numbers[:n])
 		} else {
 			e := numbers[0]
-			_, _ = fmt.Fprintf(w, "    [%s] %s\t%s\t%s%s\n", e.ID, label(e.Fact), nowText(e.Fact), usualText(e.Fact.Metric, most), onsetText(e.Fact))
+			_, _ = fmt.Fprintf(w, "    [%s] %s\t%s\t%s%s\n", e.ID, label(e.Fact), nowText(e.Fact), usualText(e.Fact.Metric, most), onsetText(e.Fact)+firstText(e.Fact))
 		}
 		numbers = numbers[n:]
 	}
@@ -233,6 +233,16 @@ func onsetText(f incident.Fact) string {
 	return fmt.Sprintf("; left its earlier range (%s) between %s", before, spanText(*o.Between, f.Time))
 }
 
+// firstText writes when the first event was counted, with seconds: the two times
+// are only one scrape apart.
+func firstText(f incident.Fact) string {
+	first := f.Metric.FirstCounted
+	if first == nil {
+		return ""
+	}
+	return "; first counted between " + timesText(first.After, first.By, f.Time, ":05")
+}
+
 func unknownText(u incident.UnknownOnset) string {
 	switch u {
 	case incident.OnsetEarlier:
@@ -258,9 +268,16 @@ func spanText(s incident.Span, now time.Time) string {
 	if by.Before(s.By) {
 		by = by.Add(time.Minute)
 	}
-	layout := "15:04"
+	return timesText(after, by, now, "")
+}
+
+// timesText leaves out the date if both times are on the same day as now. seconds
+// is added to the layout, and can be empty.
+func timesText(after, by, now time.Time, seconds string) string {
+	after, by = after.UTC(), by.UTC()
+	layout := "15:04" + seconds
 	if today := now.UTC().Format(time.DateOnly); after.Format(time.DateOnly) != today || by.Format(time.DateOnly) != today {
-		layout = "2006-01-02 15:04"
+		layout = "2006-01-02 " + layout
 	}
 	return after.Format(layout) + " and " + by.Format(layout) + " UTC"
 }

@@ -16,7 +16,7 @@ import (
 // cuts off an answer after 10 seconds. So we stop at 8, and our own error still
 // arrives, which says more than "it did not answer".
 const (
-	totalTimeout = 8 * time.Second // for all queries together
+	totalTimeout = 8 * time.Second // for all queries together, also those that are only asked later
 	atOnce       = 4               // how many run at the same time, so that we do not crowd Prometheus
 )
 
@@ -55,9 +55,13 @@ type query struct {
 	expr       string
 	start, end time.Time     // the same for a question about one moment
 	step       time.Duration // from one value to the next; 0 for a question about one moment
+	collected  bool          // every value as it was collected, not one for each step
 }
 
 func (q query) String() string {
+	if q.collected {
+		return fmt.Sprintf("%s from %s to %s as collected", q.expr, q.start.Format(time.RFC3339), q.end.Format(time.RFC3339))
+	}
 	if q.step == 0 {
 		return fmt.Sprintf("%s at %s", q.expr, q.end.Format(time.RFC3339))
 	}
@@ -132,8 +136,6 @@ func newQueries(req collector.Request) map[string]query {
 // ask runs all queries, a few at a time. If one fails, it stops the others and
 // returns that error: half of the answers could look like a whole answer.
 func ask(ctx context.Context, client *prom.Client, queries map[string]query) (map[string][]prom.Series, error) {
-	ctx, cancelAll := context.WithTimeout(ctx, totalTimeout)
-	defer cancelAll()
 	// The first error given to stop is kept as the cause. Later ones, such as
 	// from the queries that it stops, are ignored.
 	ctx, stop := context.WithCancelCause(ctx)
@@ -153,9 +155,12 @@ func ask(ctx context.Context, client *prom.Client, queries map[string]query) (ma
 			}
 			var series []prom.Series
 			var err error
-			if q.step > 0 {
+			switch {
+			case q.collected:
+				series, err = client.Samples(ctx, q.expr, q.start, q.end)
+			case q.step > 0:
 				series, err = client.QueryRange(ctx, q.expr, q.start, q.end, q.step)
-			} else {
+			default:
 				series, err = client.Query(ctx, q.expr, q.end)
 			}
 			if err != nil {

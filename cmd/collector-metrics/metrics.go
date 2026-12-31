@@ -36,6 +36,8 @@ func (m *metrics) Collect(ctx context.Context, req collector.Request) ([]inciden
 	// Whole seconds: Prometheus rounds the times in its answers, and we compare
 	// them with ours.
 	req.Until = req.Until.Truncate(time.Second)
+	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
+	defer cancel()
 	queries := newQueries(req)
 	answers, err := ask(ctx, m.prom, queries)
 	if err != nil {
@@ -51,8 +53,17 @@ func (m *metrics) Collect(ctx context.Context, req collector.Request) ([]inciden
 	if err := r.addStates(); err != nil {
 		return nil, err
 	}
-	if err := r.addNumbers(); err != nil {
+	numbers, err := r.numbers()
+	if err != nil {
 		return nil, err
+	}
+	if err := r.findFirst(ctx, m.prom, numbers); err != nil {
+		return nil, err
+	}
+	for _, n := range numbers {
+		if err := r.addNumber(n); err != nil {
+			return nil, err
+		}
 	}
 	return r.evidence, nil
 }

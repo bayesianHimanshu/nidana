@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,10 @@ type fake struct {
 	// minute has functions that give the value of every series of a query for each
 	// minute: 0 is now. They replace those of the series.
 	minute map[string]func(minute int) float64
+	// collected returns the series that Prometheus collected for a selector, as
+	// JSON. If it is nil, there are none.
+	collected func(selector string) string
+	asked     atomic.Int32 // how often it was used
 }
 
 // at returns a value some minutes before now. If a series only has values for each
@@ -98,6 +103,15 @@ func (f *fake) request() collector.Request {
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if selector, isCollected := strings.CutSuffix(r.URL.Query().Get("query"), "s]"); isCollected {
+		f.asked.Add(1)
+		results := ""
+		if f.collected != nil {
+			results = f.collected(selector[:strings.LastIndex(selector, "[")])
+		}
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, results)
+		return
+	}
 	// The same expression is asked every 5 minutes and every minute.
 	step, _ := strconv.Atoi(r.URL.Query().Get("step")) // 0 for a moment
 	name := ""

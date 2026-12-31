@@ -56,6 +56,28 @@ func TestOnsetCheck(t *testing.T) {
 		})
 	}
 
+	// When it was first counted has its own rules.
+	first := func(edit func(*Metric)) error {
+		f := risen()
+		f.Metric.Onset, f.Metric.FirstCounted = nil, &Span{After: noon.Add(-15 * time.Second), By: noon}
+		edit(f.Metric)
+		return f.Check()
+	}
+	if err := first(func(*Metric) {}); err != nil {
+		t.Error(err)
+	}
+	for name, edit := range map[string]func(*Metric){
+		"it is 0 now":         func(m *Metric) { m.Now = ptr(Exactly(0)) },
+		"it was not 0 before": func(m *Metric) { m.Onset = risen().Metric.Onset },
+		"wrong way round":     func(m *Metric) { m.FirstCounted.After = noon.Add(time.Second) },
+		"after the fact":      func(m *Metric) { m.FirstCounted.By = noon.Add(time.Second) },
+		"no number now":       func(m *Metric) { m.Now, m.Missing = nil, NoData },
+	} {
+		if first(edit) == nil {
+			t.Errorf("first counted, %s: no error", name)
+		}
+	}
+
 	percentile := duration()
 	percentile.Time, percentile.Metric.Onset = noon, risen().Metric.Onset
 	if err := percentile.Check(); err == nil {

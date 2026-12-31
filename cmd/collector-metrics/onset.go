@@ -42,31 +42,36 @@ func (r *report) minutes(n number) *prom.Series {
 	return nil
 }
 
-// onset says when n left the range it was in before, or why nobody can tell. It
-// returns nil if nothing shows that it left one. earlier has the values behind
-// m.Usual, and minutes one value for every minute.
-func (r *report) onset(n number, m *incident.Metric, earlier []prom.Point, minutes *prom.Series) (*incident.Onset, error) {
+// history returns all values of n that we can rely on, oldest first: every 5
+// minutes, and then every minute.
+func (r *report) history(n number) ([]prom.Point, error) {
+	minutes := r.minutes(n)
 	if minutes == nil {
 		return nil, nil
 	}
-	values, err := n.values(minutes)
+	earlier, err := n.values(n.series)
 	if err != nil {
 		return nil, err
 	}
-	// All values we have, oldest first: every 5 minutes, and then every minute.
+	recent, err := n.values(minutes)
+	if err != nil {
+		return nil, err
+	}
 	look := r.queries[n.from+byMinute].start
-	var points []prom.Point
-	for _, p := range earlier {
-		if p.Time.Before(look) {
-			points = append(points, p)
-		}
-	}
-	for _, p := range values {
-		if !math.IsNaN(p.Value) && r.scrapes(p.Time) >= minScrapes {
-			points = append(points, p)
-		}
-	}
+	earlier = slices.DeleteFunc(earlier, func(p prom.Point) bool { return !p.Time.Before(look) })
+	return slices.DeleteFunc(slices.Concat(earlier, recent), func(p prom.Point) bool {
+		return math.IsNaN(p.Value) || r.scrapes(p.Time) < minScrapes
+	}), nil
+}
 
+// onset says when n left the range it was in before, or why nobody can tell. It
+// returns nil if nothing shows that it left one.
+func (r *report) onset(n number, m *incident.Metric) (*incident.Onset, error) {
+	points, err := r.history(n)
+	if err != nil || len(points) == 0 {
+		return nil, err
+	}
+	look := r.queries[n.from+byMinute].start
 	c, unknown := findChange(points, look, r.until, r.oneEvent(n))
 	if unknown == incident.OnsetKnown {
 		return &incident.Onset{Between: c.between(), Before: &incident.Spread{Lowest: c.lowest, Highest: c.highest}}, nil

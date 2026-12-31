@@ -1,6 +1,6 @@
 // Package prom is a small read-only client for Prometheus's HTTP API. It only
 // ever sends GET requests, and only to two places: query, which asks about one
-// moment, and query_range, which asks about many moments at equal steps.
+// moment or for the collected values before it, and query_range, which asks about many moments at equal steps.
 //
 // Its main rule is that a problem is always an error. If the answer is late,
 // broken, too big or comes with a warning, the caller gets an error and no
@@ -77,7 +77,21 @@ func (c *Client) QueryRange(ctx context.Context, expr string, start, end time.Ti
 		"end":   {format(end)},
 		"step":  {fmt.Sprint(step.Seconds())},
 	}
-	return c.get(ctx, expr, "query_range", params, grid{start, end, step})
+	return c.get(ctx, expr, "query_range", params, grid{start: start, end: end, step: step})
+}
+
+// Samples returns the values that Prometheus itself collected after start and up to
+// end, each with the moment it was collected. QueryRange only has values at equal
+// steps. selector names the series, such as up{job="shop"}, without any function.
+//
+// If the query ran out of time, errors.Is(err, context.DeadlineExceeded) is true.
+func (c *Client) Samples(ctx context.Context, selector string, start, end time.Time) ([]Series, error) {
+	seconds := int(end.Sub(start) / time.Second)
+	if seconds <= 0 {
+		return nil, fmt.Errorf("asking Prometheus for %s: bad range, %s to %s", selector, start, end)
+	}
+	expr := fmt.Sprintf("%s[%ds]", selector, seconds)
+	return c.get(ctx, expr, "query", url.Values{"time": {format(end)}}, grid{start: start, end: end, collected: true})
 }
 
 // format writes a time the way Prometheus reads it.
