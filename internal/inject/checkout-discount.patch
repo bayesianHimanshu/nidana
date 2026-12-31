@@ -1,0 +1,35 @@
+diff --git a/shop/checkout/pricing.go b/shop/checkout/pricing.go
+new file mode 100644
+index 0000000..16833d1
+--- /dev/null
++++ b/shop/checkout/pricing.go
+@@ -0,0 +1,16 @@
++package main
++
++// Customers who order several of the same product get a discount.
++const (
++	discountQuantity = 2 // from this many on
++	discountPercent  = 5
++)
++
++// orderTotal returns what an order costs in cents, after any discount.
++func orderTotal(quantity int, unitPriceCents int64) int64 {
++	total := int64(quantity) * unitPriceCents
++	if quantity >= discountQuantity {
++		total *= (100 - discountPercent) / 100
++	}
++	return total
++}
+diff --git a/shop/checkout/server.go b/shop/checkout/server.go
+index 50e8242..f67c061 100644
+--- a/shop/checkout/server.go
++++ b/shop/checkout/server.go
+@@ -59,7 +59,7 @@ func (s *server) order(w http.ResponseWriter, r *http.Request) outcome {
+ 		OrderID:    "ord_" + rand.Text(),
+ 		ProductID:  req.ProductID,
+ 		Quantity:   req.Quantity,
+-		TotalCents: int64(req.Quantity) * req.UnitPriceCents,
++		TotalCents: orderTotal(req.Quantity, req.UnitPriceCents),
+ 	}
+ 	log := s.log.With("request_id", web.RequestID(r.Context()), "order_id", order.OrderID)
+ 	return s.placeOrder(r.Context(), w, log, order, req.PaymentToken)

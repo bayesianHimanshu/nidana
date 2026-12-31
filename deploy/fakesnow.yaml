@@ -27,6 +27,7 @@ spec:
           imagePullPolicy: Never
           args:
             - -addr=:8080
+            - -extra-changes=/etc/fakesnow/changes.json
           ports:
             - name: http
               containerPort: 8080
@@ -52,6 +53,20 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+          # The whole folder, not one file with subPath: Kubernetes updates the
+          # files in a folder when the ConfigMap changes, but never a subPath.
+          volumeMounts:
+            - name: changes
+              mountPath: /etc/fakesnow
+              readOnly: true
+      volumes:
+        # More changes than fakesnow is built with. Usually there are none, so
+        # the ConfigMap does not have to exist. If it comes, changes or goes, the
+        # folder follows within a minute or two, without a restart.
+        - name: changes
+          configMap:
+            name: fakesnow-changes
+            optional: true
 ---
 apiVersion: v1
 kind: Service

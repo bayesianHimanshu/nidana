@@ -10,7 +10,7 @@ import (
 func TestRunStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, slog.New(slog.DiscardHandler), "127.0.0.1:0", fixedNow) }()
+	go func() { done <- run(ctx, slog.New(slog.DiscardHandler), "127.0.0.1:0", "", fixedNow) }()
 
 	cancel()
 	select {
