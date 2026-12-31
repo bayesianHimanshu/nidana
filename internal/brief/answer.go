@@ -3,6 +3,7 @@ package brief
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,12 +29,16 @@ func WriteAnswer(w io.Writer, run evidence.Run, items []incident.Evidence, r che
 
 	fmt.Fprintf(&b, "Service: %s\n", clean(run.Service))
 	fmt.Fprintf(&b, "Window:  %s to %s UTC (%s)\n", clock(run.Since), clock(run.Until), length(run.Until.Sub(run.Since)))
+	fmt.Fprintf(&b, "Asked:   %s\n", askedCollectors(run))
 
 	fmt.Fprintf(&b, "\nOutcome: %s", outcomes[a.Outcome])
 	if a.Confidence != "" {
 		fmt.Fprintf(&b, " (the model's confidence: %s)", a.Confidence)
 	}
 	b.WriteString("\n")
+	if a.Outcome == explain.NothingWrong {
+		b.WriteString("  This covers only the collectors that were asked, see above.\n")
+	}
 	if r.Overruled {
 		b.WriteString("  The model gave another outcome, but the check did not let it stand.\n")
 	}
@@ -108,6 +113,23 @@ func WriteCall(w io.Writer, resp *llm.Response, savedTo string) error {
 	}
 	_, err := fmt.Fprintf(w, "\nModel:  %s\nTokens: %s\nCost:   %s\nSaved:  %s\n", model, tokens, cost, savedTo)
 	return err
+}
+
+// askedCollectors lists the collectors that were asked, and marks the ones that
+// could not answer.
+func askedCollectors(run evidence.Run) string {
+	if len(run.Collectors) == 0 {
+		return "not recorded"
+	}
+	var names []string
+	for _, name := range run.Collectors {
+		text := clean(name)
+		if slices.ContainsFunc(run.Gaps, func(g incident.Gap) bool { return g.Collector == name }) {
+			text += " (COULD NOT ANSWER)"
+		}
+		names = append(names, text)
+	}
+	return strings.Join(names, ", ")
 }
 
 // describeChange names a change by its ID, number, type and time.

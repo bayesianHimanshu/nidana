@@ -84,6 +84,7 @@ with a made-up one from the tests:
 ```
 Service: catalog
 Window:  2026-12-23 16:30:00 to 2026-12-24 16:30:00 UTC (24h)
+Asked:   changes, owners, metrics
 
 Outcome: likely cause found (the model's confidence: medium)
 Suspected change: [E1] CHG7, config, started 2026-12-24 15:30:00 UTC
@@ -112,6 +113,9 @@ Saved:  runs/20261224T163000Z-catalog/explain-20261224T163000Z.json
 ```
 
 - **"Nothing looks wrong" and "not clear" are answers too,** and as good as a cause.
+- **"Asked" lists the collectors behind the run,** and marks any that `COULD NOT
+  ANSWER`. "Nothing looks wrong" covers only those, and the output says so. Nobody
+  looked at what a collector that is not in the list would have found.
 - **The model is `anthropic/claude-haiku-5.5`.** To ask another: `explain -model <name>
   <run folder>`. A call takes at most 3 minutes and 16,000 tokens, reasoning included.
 - **What is sent:** the window, every fact with its evidence ID, the summary and commit

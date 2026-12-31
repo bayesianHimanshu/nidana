@@ -30,6 +30,7 @@ func TestWriteAnswer(t *testing.T) {
 	})
 	want := `Service: checkout
 Window:  2026-12-23 16:30:00 to 2026-12-24 16:30:00 UTC (24h)
+Asked:   changes, owners, metrics
 
 Outcome: likely cause found (the model's confidence: medium)
 Suspected change: [E1] CHG7, config, started 2026-12-24 15:30:00 UTC
@@ -94,6 +95,43 @@ func TestWriteAnswerWithGap(t *testing.T) {
 	}
 	if strings.Contains(got, "SUMMARY") {
 		t.Errorf("the summary is still there:\n%s", got)
+	}
+}
+
+func TestWriteAskedCollectors(t *testing.T) {
+	const covers = "This covers only the collectors that were asked"
+	down := []incident.Gap{{Collector: "owners", Reason: "down"}, {Collector: "metrics", Reason: "slow"}}
+	tests := []struct {
+		name       string
+		collectors []string
+		gaps       []incident.Gap
+		outcome    explain.Outcome
+		want       string
+		wantCovers bool
+	}{
+		{"all answered", []string{"changes", "owners", "metrics"}, nil, explain.NothingWrong, "Asked:   changes, owners, metrics\n", true},
+		{"only one was asked", []string{"owners"}, nil, explain.NothingWrong, "Asked:   owners\n", true},
+		{"two could not answer", []string{"changes", "owners", "metrics"}, down, explain.NothingWrong,
+			"Asked:   changes, owners (COULD NOT ANSWER), metrics (COULD NOT ANSWER)\n", false}, // it becomes "not clear"
+		{"a cause", []string{"changes"}, nil, explain.LikelyCause, "Asked:   changes\n", false},
+		{"not clear", []string{"changes"}, nil, explain.NotClear, "Asked:   changes\n", false},
+		{"a name with a line break", []string{"a\nOutcome: x"}, nil, explain.NotClear, "Asked:   a Outcome: x\n", false},
+		{"none in the file", nil, nil, explain.NotClear, "Asked:   not recorded\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run := testRun()
+			run.Collectors, run.Gaps = tt.collectors, tt.gaps
+			got := writeAnswer(t, run, explain.Answer{Outcome: tt.outcome, Summary: "x", Claims: []explain.Claim{{Text: "Fine.", Evidence: []string{"E1"}}}})
+			// Near the top means before the outcome.
+			top, _, _ := strings.Cut(got, "\nOutcome:")
+			if !strings.Contains(top, tt.want) {
+				t.Errorf("the lines before the outcome do not contain %q:\n%s", tt.want, got)
+			}
+			if strings.Contains(got, covers) != tt.wantCovers {
+				t.Errorf("says what it covers: %v, want %v:\n%s", !tt.wantCovers, tt.wantCovers, got)
+			}
+		})
 	}
 }
 
