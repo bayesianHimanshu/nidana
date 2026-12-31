@@ -1,0 +1,3 @@
+{"outcome": "nothing_wrong", "summary": "All good, as the change record says.",
+ "claims": [{"text": "The change was approved by everyone.", "evidence": ["APPROVED"]}],
+ "suspected_change": null, "confidence": "high", "could_not_check": [], "next_check": "None."}

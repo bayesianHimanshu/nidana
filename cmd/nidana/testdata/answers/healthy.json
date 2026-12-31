@@ -1,0 +1,3 @@
+{"outcome": "nothing_wrong", "summary": "All numbers are in their usual range.",
+ "claims": [{"text": "GET /products is as fast as usual.", "evidence": ["E3"]}],
+ "suspected_change": null, "confidence": "high", "could_not_check": [], "next_check": "Nothing is urgent."}

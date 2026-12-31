@@ -1,0 +1,6 @@
+{"outcome": "likely_cause", "summary": "Pages of the catalog are slow since the page size was raised.",
+ "claims": [
+  {"text": "The change that raised the page size is still in progress.", "evidence": ["E1"]},
+  {"text": "GET /products takes longer than ever before in this window.", "evidence": ["E3"]}],
+ "suspected_change": "E1", "confidence": "medium",
+ "could_not_check": ["Whether the database is slow."], "next_check": "Compare the slowest queries before and after the change."}

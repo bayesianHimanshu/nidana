@@ -145,7 +145,7 @@ func TestWrongUsage(t *testing.T) {
 		wantErr string
 	}{
 		{"nothing", nil, "no command given"},
-		{"unknown command", []string{"explain", "checkout"}, `unknown command "explain"`},
+		{"unknown command", []string{"explode", "checkout"}, `unknown command "explode"`},
 		{"no service", []string{"investigate"}, "no service given"},
 		{"flag after the service", []string{"investigate", "checkout", "-window", "168h"}, `unexpected "-window" after the service name; flags must come before it`},
 		{"two services", []string{"investigate", "checkout", "payments"}, `unexpected "payments"`},

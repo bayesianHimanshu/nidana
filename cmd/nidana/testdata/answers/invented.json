@@ -1,0 +1,6 @@
+{"outcome": "likely_cause", "summary": "The page size was raised, and the disk is full.",
+ "claims": [
+  {"text": "The page size was raised.", "evidence": ["E1"]},
+  {"text": "The disk is full.", "evidence": ["E1", "E42"]},
+  {"text": "This happened before.", "evidence": []}],
+ "suspected_change": "E1", "confidence": "high", "could_not_check": [], "next_check": "Look at the disk."}

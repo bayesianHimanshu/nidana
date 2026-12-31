@@ -14,7 +14,7 @@ import (
 )
 
 // maxPrompt is the longest prompt we send, in bytes. That is roughly 60,000
-// tokens. The largest real runs so far need a tenth of it.
+// tokens. The largest real runs so far need less than a tenth of it.
 const maxPrompt = 200_000
 
 //go:embed system.txt

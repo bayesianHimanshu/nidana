@@ -1,0 +1,3 @@
+{"outcome": "likely_cause", "summary": "The team is the cause.",
+ "claims": [{"text": "The Catalog Team owns this.", "evidence": ["E2"]}],
+ "suspected_change": "E2", "confidence": "high", "could_not_check": [], "next_check": "Ask the team."}
