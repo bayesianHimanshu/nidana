@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -103,9 +104,14 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(f)
+	// Closing can fail too, for example on a full disk, so check both.
+	return errors.Join(encode(f, v), f.Close())
+}
+
+// encode writes v to w as indented JSON.
+func encode(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false) // keep < and > readable in queries
-	// Closing can fail too, for example on a full disk, so check both.
-	return errors.Join(enc.Encode(v), f.Close())
+	return enc.Encode(v)
 }
