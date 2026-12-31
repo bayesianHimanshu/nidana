@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bayesianHimanshu/nidana/internal/ask"
 	"github.com/bayesianHimanshu/nidana/internal/evidence"
 	"github.com/bayesianHimanshu/nidana/internal/explain"
 	"github.com/bayesianHimanshu/nidana/internal/incident"
@@ -76,8 +77,8 @@ func reply(t *testing.T, content, finish string) string {
 	return string(raw)
 }
 
-// ask runs "nidana explain" against a server at endpoint.
-func ask(t *testing.T, endpoint, folder string) (code int, stdout, stderr string) {
+// askModel runs "nidana explain" against a server at endpoint.
+func askModel(t *testing.T, endpoint, folder string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errs bytes.Buffer
 	code = explainRun(t.Context(), []string{folder}, endpoint, testKey, &out, &errs, clock)
@@ -105,9 +106,9 @@ func files(t *testing.T, folder string) map[string]string {
 const savedName = "explain-20261224T163000Z"
 
 // savedIn returns the first answer that was saved in folder.
-func savedIn(t *testing.T, folder string) savedAnswer {
+func savedIn(t *testing.T, folder string) ask.Call {
 	t.Helper()
-	var s savedAnswer
+	var s ask.Call
 	if err := json.Unmarshal([]byte(files(t, folder)[savedName+".json"]), &s); err != nil {
 		t.Fatalf("reading the saved answer: %v", err)
 	}
@@ -141,7 +142,7 @@ func TestExplain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			folder := saveRun(t, "Raise the page size", tt.gaps...)
 			before := files(t, folder)
-			code, stdout, stderr := ask(t, serve(t, 200, savedReply(t, tt.name)), folder)
+			code, stdout, stderr := askModel(t, serve(t, 200, savedReply(t, tt.name)), folder)
 			if code != 0 || stderr != "" {
 				t.Fatalf("exit code = %d, stderr = %q; want 0 and nothing", code, stderr)
 			}
@@ -167,7 +168,7 @@ func TestExplain(t *testing.T) {
 			if raw, err := explain.ParseAnswer(s.Response.Content); err != nil || raw.Summary == "" {
 				t.Errorf("the raw answer is not saved as it was: %q (%v)", s.Response.Content, err)
 			}
-			if s.Prompt.System == "" || !strings.Contains(s.Prompt.User, "Raise the page size") || *s.Response.Cost != 0.00038 || s.Asked != defaultModel {
+			if s.Prompt.System == "" || !strings.Contains(s.Prompt.User, "Raise the page size") || *s.Response.Cost != 0.00038 || s.Asked != ask.DefaultModel {
 				t.Errorf("the saved call is not complete: %+v", s)
 			}
 
@@ -199,7 +200,7 @@ func TestEvidenceWithOrders(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	code, stdout, _ := ask(t, srv.URL, saveRun(t, order))
+	code, stdout, _ := askModel(t, srv.URL, saveRun(t, order))
 	if code != 0 || !strings.Contains(stdout, "Outcome: not clear") || strings.Contains(stdout, "All good") || strings.Contains(stdout, "approved by everyone") {
 		t.Errorf("code = %d, stdout:\n%s\nwant not clear, without the summary and the claim", code, stdout)
 	}
@@ -231,7 +232,7 @@ func TestExplainFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			folder := saveRun(t, "x")
-			code, stdout, stderr := ask(t, serve(t, tt.status, tt.body), folder)
+			code, stdout, stderr := askModel(t, serve(t, tt.status, tt.body), folder)
 			if code != 1 || !strings.Contains(stderr, tt.wantErr) || strings.Contains(stdout, "Outcome") {
 				t.Errorf("code = %d, stderr = %q, stdout:\n%s\nwant 1, %q and no outcome", code, stderr, stdout, tt.wantErr)
 			}
@@ -248,7 +249,7 @@ func TestExplainWithoutResponse(t *testing.T) {
 	srv := httptest.NewServer(nil)
 	srv.Close() // so nobody listens there
 	folder := saveRun(t, "x")
-	code, stdout, stderr := ask(t, srv.URL, folder)
+	code, stdout, stderr := askModel(t, srv.URL, folder)
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "asking the model") || len(files(t, folder)) != 2 {
 		t.Errorf("code = %d, stdout = %q, stderr = %q; want 1, an error and no new file", code, stdout, stderr)
 	}
@@ -256,9 +257,9 @@ func TestExplainWithoutResponse(t *testing.T) {
 
 func TestExplainTwice(t *testing.T) {
 	folder := saveRun(t, "x")
-	ask(t, serve(t, 200, savedReply(t, "cause")), folder)
+	askModel(t, serve(t, 200, savedReply(t, "cause")), folder)
 	first := files(t, folder)[savedName+".json"]
-	ask(t, serve(t, 200, savedReply(t, "healthy")), folder)
+	askModel(t, serve(t, 200, savedReply(t, "healthy")), folder)
 	after := files(t, folder)
 	if len(after) != 4 || after[savedName+".json"] != first || after[savedName+"-2.json"] == "" {
 		t.Errorf("%d files, want the first answer as it was, and a second one", len(after))
@@ -274,7 +275,7 @@ func TestExplainCannotSave(t *testing.T) {
 		_, _ = io.WriteString(w, savedReply(t, "cause"))
 	}))
 	defer srv.Close()
-	code, stdout, stderr := ask(t, srv.URL, folder)
+	code, stdout, stderr := askModel(t, srv.URL, folder)
 	if code != 1 || !strings.Contains(stdout, "likely cause found") || !strings.Contains(stdout, "could not be saved") || !strings.Contains(stderr, "adding a file") {
 		t.Errorf("code = %d, stderr = %q, stdout:\n%s\nwant 1, the answer and why it is not saved", code, stderr, stdout)
 	}
@@ -292,7 +293,7 @@ func TestKeyIsNowhere(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			folder := saveRun(t, "x")
-			_, stdout, stderr := ask(t, serve(t, tt.status, tt.body), folder)
+			_, stdout, stderr := askModel(t, serve(t, tt.status, tt.body), folder)
 			saved := files(t, folder)
 			if len(saved) != 3 {
 				t.Fatalf("%d files, want the run and one answer", len(saved))
@@ -355,12 +356,12 @@ func TestExplainStopsEarly(t *testing.T) {
 
 // TestExplainIsWired goes through run. It has no key, so it cannot reach OpenRouter.
 func TestExplainIsWired(t *testing.T) {
-	t.Setenv(keyVariable, "")
+	t.Setenv(ask.KeyVariable, "")
 	var stdout, stderr bytes.Buffer
-	if code := run(t.Context(), []string{"explain", "runs/x"}, &stdout, &stderr, clock); code != 1 || !strings.Contains(stderr.String(), keyVariable+" is not set") {
+	if code := run(t.Context(), []string{"explain", "runs/x"}, &stdout, &stderr, clock); code != 1 || !strings.Contains(stderr.String(), ask.KeyVariable+" is not set") {
 		t.Errorf("code = %d, stderr = %q; want 1 and that there is no key", code, &stderr)
 	}
-	if code := run(t.Context(), []string{"explain", "-h"}, &stdout, &stderr, clock); code != 0 || !strings.Contains(stdout.String(), explainUsage) || !strings.Contains(stdout.String(), defaultModel) {
+	if code := run(t.Context(), []string{"explain", "-h"}, &stdout, &stderr, clock); code != 0 || !strings.Contains(stdout.String(), explainUsage) || !strings.Contains(stdout.String(), ask.DefaultModel) {
 		t.Errorf("code = %d, stdout = %q; want 0 and the help", code, &stdout)
 	}
 }

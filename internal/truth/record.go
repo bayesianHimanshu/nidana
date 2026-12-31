@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -55,4 +56,35 @@ func Delete(dir, incidentID string) error {
 
 func path(dir, incidentID string) string {
 	return filepath.Join(dir, incidentID+".json")
+}
+
+// ActiveFile is the injector's own file in the folder of the true causes. It is
+// there while a fault is planted, or half planted.
+const ActiveFile = "active.json"
+
+// LoadAll reads the record of every incident in dir, in the order of their IDs. A
+// file that is not a complete record is an error: leaving it out would hide an
+// incident.
+func LoadAll(dir string) ([]Record, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var records []Record
+	for _, e := range entries {
+		id, isJSON := strings.CutSuffix(e.Name(), ".json")
+		if !isJSON || e.Name() == ActiveFile {
+			continue
+		}
+		r, err := Load(dir, id)
+		if err != nil {
+			return nil, err
+		}
+		if r.IncidentID != id || r.Service == "" || r.ChangeID == "" || r.Planted.IsZero() ||
+			!r.Reverted.IsZero() && r.Reverted.Before(r.Planted) {
+			return nil, fmt.Errorf("%s is not a complete record of an incident", path(dir, id))
+		}
+		records = append(records, r)
+	}
+	return records, nil
 }

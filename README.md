@@ -329,4 +329,75 @@ Known limits:
   fault ended then, but the true cause has the time when you ran `revert`.
 - **Only one fault at a time,** and only from one machine.
 
+## Score the answers
+
+`score` asks about each saved run several times, exactly as `nidana explain` does, and
+compares the checked answers with what the injector planted. The true cause is only
+used to label the run and to judge the answers. It is never sent.
+
+First see what the right answer about each run is. This needs no key and makes no call:
+
+```
+go run ./cmd/score -dry-run runs/*
+```
+
+Then set the key as in [Ask for the likely cause](#ask-for-the-likely-cause), and run it:
+
+```
+go run ./cmd/score runs/20261231T164000Z-checkout runs/20261231T102700Z-checkout
+```
+
+The report has these parts for each run, here with made-up numbers:
+
+```
+FAULTY runs: 1
+  runs/20261231T164000Z-checkout
+    faulty: checkout, the true change is [E1] CHG0030017 (inc-20261231T161500Z-checkout)
+    right: 9 of 10 answers (95% range: 60% to 98%)
+    wrong: 1, unsure: 0, calls that failed: 0
+    the check overruled 0 and dropped claims in 1
+```
+
+| | Faulty run | Healthy run |
+|---|---|---|
+| **right** | a likely cause, and it suspects the true change | nothing wrong |
+| **wrong** | another change, no change, or nothing wrong | |
+| **false alarm** | | a likely cause |
+| **unsure** | not clear | not clear |
+
+- **Faulty** means that the run ends while the fault is planted, at least 5 minutes after
+  the start. **Healthy** means that its window touches no planted fault. Everything in
+  between is refused, with the reason, and so is a run about which no answer could be
+  right, such as a healthy one with a gap.
+- **After a revert, a window of 24 hours is refused for 24 hours,** because it still
+  includes the fault. Make healthy runs before you plant, or use a shorter `-window`.
+- **A failed call is not an answer.** It is counted and listed apart.
+- **Every wrong answer and false alarm is listed** with its summary and the model's
+  confidence, the most confident first.
+- **The cost** is limited by `-max-cost`, $0.25 by default. No new call starts once it is
+  reached, but up to 4 calls under way can go slightly over it. A call without a cost
+  counts as the most expensive one so far, or as $0.01 if none is known. After 3 of them,
+  no new call starts.
+- **`-n`** is the number of tries for each run, 10 by default and 50 at most, and
+  **`-model`** the model to ask.
+- **Ctrl+C** starts no new calls and waits for those under way. A second one cancels them.
+  Both still report and save what came back.
+
+Scores are saved in `~/.nidana-scores`, for you only, with every answer, the model, the
+Git commit and a hash of the system prompt. They contain the true causes, so they cannot
+be saved in the repository or beside the runs, and the agent must never get access to them.
+
+What a score does **not** prove:
+
+- **That it works for other faults.** There is only one so far, and it may be an easy one.
+- **That it works for other incidents of the same fault.** Ten tries on one run are not
+  ten incidents. The 95% range only says how much the answers about that run vary by
+  chance. A total over several runs has no range for the same reason.
+- **That the reasoning is right.** Naming the true change is enough. With few changes in
+  the window, a guess can hit it too.
+- **That a healthy run was healthy.** We only know that we planted nothing. A fault whose
+  planting failed or crashed leaves no true cause, so a run made during it looks healthy.
+- **That two scores can be compared,** unless the runs, the model and the number of tries
+  are the same. Look at the prompt's hash and at whether there were uncommitted changes.
+
 Licensed under the Apache License 2.0. See [LICENSE](LICENSE).

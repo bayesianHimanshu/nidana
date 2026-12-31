@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bayesianHimanshu/nidana/internal/ask"
 	"github.com/bayesianHimanshu/nidana/internal/brief"
 	"github.com/bayesianHimanshu/nidana/internal/collect"
 	"github.com/bayesianHimanshu/nidana/internal/evidence"
@@ -58,7 +59,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, now func(
 	complain := func(format string, a ...any) { _, _ = fmt.Fprintf(stderr, "nidana: "+format+"\n", a...) }
 
 	if len(args) > 0 && args[0] == "explain" {
-		return explainRun(ctx, args[1:], llm.Endpoint, os.Getenv(keyVariable), stdout, stderr, now)
+		return explainRun(ctx, args[1:], llm.Endpoint, os.Getenv(ask.KeyVariable), stdout, stderr, now)
 	}
 
 	started := now().UTC()
