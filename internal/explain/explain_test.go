@@ -72,6 +72,32 @@ func TestNewPrompt(t *testing.T) {
 	}
 }
 
+// The model gets the onset with both of its times, and nothing at all for a run
+// from before there were onsets.
+func TestOnsetInPrompt(t *testing.T) {
+	items := testItems("x")
+	calls := incident.Exactly(0.4)
+	m := &incident.Metric{Of: incident.Of{Target: "stock", Outcome: "timed out"}, Unit: "per_second", Now: &calls, Earlier: 2}
+	items = append(items, incident.Evidence{ID: "E7", Fact: incident.Fact{Kind: incident.FactMetric, Subject: incident.MetricFailedCalls, Time: until, Metric: m}})
+	send := func() string {
+		p, err := NewPrompt(testRun(), items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.User
+	}
+	if got := send(); strings.Contains(got, "onset") {
+		t.Errorf("no onset, but the prompt has one: %s", got)
+	}
+	m.Onset = &incident.Onset{
+		Between: &incident.Span{After: until.Add(-20 * time.Minute), By: until.Add(-10 * time.Minute)},
+		Before:  &incident.Spread{Lowest: 0, Highest: 0.1},
+	}
+	if got, want := send(), `"onset":{"between":{"after":"2026-12-24T16:10:00Z","by":"2026-12-24T16:20:00Z"},"unknown":"","before":{"lowest":0,"highest":0.1}}`; !strings.Contains(got, want) {
+		t.Errorf("the prompt does not contain %s: %s", want, got)
+	}
+}
+
 // TestEvidenceCannotLeave puts text into the evidence that tries to end it and
 // to give new rules.
 func TestEvidenceCannotLeave(t *testing.T) {
