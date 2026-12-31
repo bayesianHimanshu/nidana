@@ -128,6 +128,47 @@ func TestUsualText(t *testing.T) {
 	}
 }
 
+func TestOnsetText(t *testing.T) {
+	noon := time.Date(2026, time.December, 24, 12, 0, 0, 0, time.UTC)
+	span := func(after, by time.Duration) *incident.Span {
+		return &incident.Span{After: noon.Add(-after), By: noon.Add(-by)}
+	}
+	before := &incident.Spread{Lowest: 0, Highest: 0.04}
+	for _, tt := range []struct {
+		name  string
+		onset *incident.Onset
+		now   time.Time
+		want  string
+	}{
+		{"none, as in an old run", nil, noon, ""},
+		{"known", &incident.Onset{Between: span(100*time.Minute, 90*time.Minute), Before: before}, noon,
+			"; left its earlier range (0% to 4%) between 10:20 and 10:30 UTC"},
+		{"rounded away from each other", &incident.Onset{Between: span(99*time.Minute+time.Second, 90*time.Minute-time.Second), Before: before}, noon,
+			"; left its earlier range (0% to 4%) between 10:20 and 10:31 UTC"},
+		{"always the same before", &incident.Onset{Between: span(100*time.Minute, 90*time.Minute), Before: &incident.Spread{}}, noon,
+			"; left its earlier range (0%) between 10:20 and 10:30 UTC"},
+		{"the day before", &incident.Onset{Between: span(100*time.Minute, 90*time.Minute), Before: before}, noon.Add(12 * time.Hour),
+			"; left its earlier range (0% to 4%) between 2026-12-24 10:20 and 2026-12-24 10:30 UTC"},
+		{"earlier", &incident.Onset{Unknown: incident.OnsetEarlier}, noon, "; start not known: it began before the part we looked at closely"},
+		{"gap", &incident.Onset{Unknown: incident.OnsetGap}, noon, "; start not known: values are missing around it"},
+		{"few", &incident.Onset{Unknown: incident.OnsetTooFew}, noon, "; start not known: too few values before it"},
+		{"recent", &incident.Onset{Unknown: incident.OnsetTooRecent}, noon, "; start not known: too recent to tell from one odd minute"},
+		{"faint", &incident.Onset{Unknown: incident.OnsetTooFaint}, noon, "; start not known: too faint to tell"},
+		{"in and out", &incident.Onset{Unknown: incident.OnsetInAndOut}, noon, "; start not known: it went in and out of its range"},
+	} {
+		e := number("E1", incident.MetricErrorShare, incident.Of{Method: "GET", Route: "/products"}, 0.5, 0.01, 0, 0.5)
+		e.Fact.Time, e.Fact.Metric.Onset = tt.now, tt.onset
+		if got := onsetText(e.Fact); got != tt.want {
+			t.Errorf("%s: got  %q\nwant %q", tt.name, got, tt.want)
+		}
+		var b strings.Builder
+		writeNumbers(&b, "Title", []incident.Evidence{e}, 287, "")
+		if want := "  50%  usual 1% (0% to 50%)" + tt.want + "\n"; !strings.HasSuffix(b.String(), want) {
+			t.Errorf("%s: the line is %q, want it to end in %q", tt.name, b.String(), want)
+		}
+	}
+}
+
 func TestConnectionsShowTheirLimit(t *testing.T) {
 	f := number("E1", incident.MetricConnections, incident.Of{}, 5, 1, 1, 2).Fact
 	f.Metric.Limit = ptr(5.0)
