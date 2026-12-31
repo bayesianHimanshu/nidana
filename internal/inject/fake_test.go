@@ -96,8 +96,12 @@ func fakeKubectl(args []string) error {
 
 	kill := func() { _ = syscall.Kill(os.Getppid(), syscall.SIGKILL) }
 	if call == c.KillAt && c.KillPre {
+		// Write first: the test reads the file as soon as the injector is dead.
+		if err := writeCluster(file, c); err != nil {
+			return err
+		}
 		kill()
-		return writeCluster(file, c)
+		return nil
 	}
 	out, workErr := "", error(nil)
 	switch {
