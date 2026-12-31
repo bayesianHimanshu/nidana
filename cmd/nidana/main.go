@@ -1,12 +1,15 @@
-// Command nidana is the command line tool. It asks the collectors about a
-// service, prints a short brief and saves everything they said.
+// Command nidana is the command line tool. "investigate" asks the collectors
+// about a service, prints a short brief and saves everything they said. "explain"
+// asks Claude for the likely cause behind a saved run, and checks the answer.
 //
 // Usage:
 //
 //	nidana investigate [flags] <service>
+//	nidana explain [flags] <run folder>
 //
-// It exits with 0 if at least one collector answered, 1 if the run failed and
-// 2 if the command line was wrong.
+// It exits with 0 if at least one collector answered, or if there is an answer,
+// even "not clear". It exits with 1 if it failed and 2 if the command line was
+// wrong.
 package main
 
 import (
@@ -23,11 +26,12 @@ import (
 	"github.com/bayesianHimanshu/nidana/internal/brief"
 	"github.com/bayesianHimanshu/nidana/internal/collect"
 	"github.com/bayesianHimanshu/nidana/internal/evidence"
+	"github.com/bayesianHimanshu/nidana/internal/llm"
 )
 
 // The exit codes.
 const (
-	exitOK     = 0 // at least one collector answered, even if there are gaps
+	exitOK     = 0 // at least one collector answered, even if there are gaps; or the model did
 	exitFailed = 1 // none answered, the service is unknown, or the run was interrupted or not saved
 	exitUsage  = 2 // the command line was wrong
 )
@@ -52,6 +56,10 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, now func() time.Time) int {
 	// Nothing useful can be done if stderr itself cannot be written to.
 	complain := func(format string, a ...any) { _, _ = fmt.Fprintf(stderr, "nidana: "+format+"\n", a...) }
+
+	if len(args) > 0 && args[0] == "explain" {
+		return explainRun(ctx, args[1:], llm.Endpoint, os.Getenv(keyVariable), stdout, stderr, now)
+	}
 
 	started := now().UTC()
 	opts, err := parseArgs(args, stdout, started)

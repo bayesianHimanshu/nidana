@@ -14,6 +14,10 @@ import (
 
 const usageLine = "Usage: nidana investigate [flags] <service>"
 
+// otherCommand is added to the usage line if it is not clear which command is
+// meant.
+const otherCommand = "The other command: nidana explain [flags] <run folder>"
+
 // defaultCollectors are the collectors as "make dev" starts them.
 var defaultCollectors = []string{
 	"changes=http://127.0.0.1:8081",
@@ -32,14 +36,15 @@ type options struct {
 // asked for, it prints it to help and returns flag.ErrHelp.
 func parseArgs(args []string, help io.Writer, now time.Time) (options, error) {
 	if len(args) == 0 {
-		return options{}, errors.New("no command given")
+		return options{}, fmt.Errorf("no command given\n%s", otherCommand)
 	}
 	switch args[0] {
 	case "investigate":
 	case "-h", "-help", "--help", "help":
-		args = []string{"investigate", "-h"} // there is only one command to explain
+		_, _ = fmt.Fprintf(help, "%s\n", otherCommand)
+		args = []string{"investigate", "-h"}
 	default:
-		return options{}, fmt.Errorf("unknown command %q", args[0])
+		return options{}, fmt.Errorf("unknown command %q\n%s", args[0], otherCommand)
 	}
 
 	fs := flag.NewFlagSet("nidana investigate", flag.ContinueOnError)

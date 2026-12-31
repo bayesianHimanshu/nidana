@@ -1,0 +1,3 @@
+{"outcome": "likely_cause", "summary": "The catalog seems to be overloaded.",
+ "claims": [{"text": "GET /products takes longer than ever before in this window.", "evidence": ["E3"]}],
+ "suspected_change": null, "confidence": "low", "could_not_check": [], "next_check": "Look at the CPU of the pods."}
