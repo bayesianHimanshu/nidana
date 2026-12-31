@@ -44,6 +44,18 @@ type fake struct {
 	window  time.Duration
 	series  map[string][]series
 	failing string // the name of a query that fails
+	// minute has functions that give the value of every series of a query for each
+	// minute: 0 is now. They replace those of the series.
+	minute map[string]func(minute int) float64
+}
+
+// at returns a value some minutes before now. If a series only has values for each
+// step, this is the older of the two around it.
+func (f *fake) at(name string, s series, minute int) float64 {
+	if value := f.minute[name]; value != nil {
+		return value(minute)
+	}
+	return s.value((minute + 4) / 5)
 }
 
 // newFake returns a Prometheus with a shop where all is well: checkout calls
@@ -86,9 +98,11 @@ func (f *fake) request() collector.Request {
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The same expression is asked every 5 minutes and every minute.
+	step, _ := strconv.Atoi(r.URL.Query().Get("step")) // 0 for a moment
 	name := ""
 	for n, q := range newQueries(f.request()) {
-		if q.expr == r.URL.Query().Get("query") {
+		if q.expr == r.URL.Query().Get("query") && int(q.step.Seconds()) == step {
 			name = n
 		}
 	}
@@ -108,22 +122,24 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return t
 	}
-	sample := func(step int, value float64) string {
-		return fmt.Sprintf(`[%d,"%s"]`, until.Add(-time.Duration(step)*window).Unix(), strconv.FormatFloat(value, 'g', -1, 64))
+	sample := func(minute int, value float64) string {
+		return fmt.Sprintf(`[%d,"%s"]`, until.Add(-time.Duration(minute)*time.Minute).Unix(), strconv.FormatFloat(value, 'g', -1, 64))
 	}
 	isRange := strings.HasSuffix(r.URL.Path, "_range")
+	perStep := step / 60 // minutes
+	name = strings.TrimSuffix(name, byMinute)
 	var results []string
 	for _, s := range f.series[name] {
 		if !isRange {
-			if v := s.value(0); v != none {
+			if v := f.at(name, s, 0); v != none {
 				results = append(results, fmt.Sprintf(`{"metric":{%s},"value":%s}`, s.labels, sample(0, v)))
 			}
 			continue
 		}
 		var samples []string
-		for step := int(until.Sub(param("start")) / window); step >= 0; step-- {
-			if v := s.value(step); v != none {
-				samples = append(samples, sample(step, v))
+		for minute := int(until.Sub(param("start")).Minutes()); minute >= 0; minute -= perStep {
+			if v := f.at(name, s, minute); v != none {
+				samples = append(samples, sample(minute, v))
 			}
 		}
 		if len(samples) > 0 {

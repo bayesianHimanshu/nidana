@@ -15,7 +15,7 @@ import (
 // More than this is an error: cutting something off could mislead.
 const (
 	maxFacts = 100
-	maxRaw   = 64 << 10 // bytes for one fact; a day of one series is about 11 KB
+	maxRaw   = 64 << 10 // bytes for one fact; a day of one series is about 11 KB, and 2 hours by the minute 4 KB
 )
 
 // metrics reports a service's state and numbers. It implements

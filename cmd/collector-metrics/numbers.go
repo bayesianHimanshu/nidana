@@ -115,19 +115,33 @@ func (n number) alwaysZero() bool {
 	return !slices.ContainsFunc(n.series.Points, func(p prom.Point) bool { return p.Value != 0 })
 }
 
-func (r *report) addNumber(n number) error {
-	m := &incident.Metric{Of: n.of, Unit: incident.UnitOf(n.name)}
-
-	var earlier []float64
-	var now *float64
-	for _, p := range n.series.Points {
+// values returns the values of s, which is a series of n. It is an error if one of
+// them cannot be right.
+func (n number) values(s *prom.Series) ([]prom.Point, error) {
+	points := slices.Clone(s.Points)
+	for i, p := range points {
 		if math.IsInf(p.Value, 0) || (math.IsNaN(p.Value) && n.name != incident.MetricErrorShare && n.name != incident.MetricDuration) {
-			return fmt.Errorf("got %v from Prometheus for %s", p.Value, n.name)
+			return nil, fmt.Errorf("got %v from Prometheus for %s", p.Value, n.name)
 		}
 		// Dividing two sums that should be equal can give a tiny bit more than 1.
 		if n.name == incident.MetricErrorShare && math.Abs(p.Value-1) < almost {
-			p.Value = 1
+			points[i].Value = 1
 		}
+	}
+	return points, nil
+}
+
+func (r *report) addNumber(n number) error {
+	m := &incident.Metric{Of: n.of, Unit: incident.UnitOf(n.name)}
+
+	points, err := n.values(n.series)
+	if err != nil {
+		return err
+	}
+	var before []prom.Point // the values that count as earlier ones
+	var earlier []float64   // the same without their times, to sort them
+	var now *float64
+	for _, p := range points {
 		if p.Time.Equal(r.until) {
 			now = &p.Value
 			continue
@@ -140,6 +154,7 @@ func (r *report) addNumber(n number) error {
 		if n.requests != nil && requestsAt(n.requests, p.Time) < incident.MinRequests {
 			continue
 		}
+		before = append(before, p)
 		earlier = append(earlier, p.Value)
 	}
 	m.Earlier = len(earlier)
@@ -182,6 +197,15 @@ func (r *report) addNumber(n number) error {
 	if n.limit != nil {
 		order, from[qLimit] = append(order, qLimit), n.limit
 		m.Limit = &n.limit.Points[len(n.limit.Points)-1].Value // the newest there is
+	}
+	if m.Now != nil && m.Usual != nil && incident.HasOnset(n.name) {
+		minutes := r.minutes(n)
+		if m.Onset, err = r.onset(n, m, before, minutes); err != nil {
+			return err
+		}
+		if m.Onset != nil {
+			order, from[n.from+byMinute] = append(order, n.from+byMinute), minutes
+		}
 	}
 	return r.add(incident.Fact{Kind: incident.FactMetric, Subject: n.name, Metric: m}, order, from)
 }
