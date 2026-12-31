@@ -56,7 +56,7 @@ type active struct {
 	NewImage   string       `json:"new_image"`
 }
 
-func (in *Injector) activePath() string { return filepath.Join(in.dir, "active.json") }
+func (in *Injector) activePath() string { return filepath.Join(in.dir, truth.ActiveFile) }
 
 // loadActive returns the planted fault, or nil if there is none.
 func (in *Injector) loadActive() (*active, error) {
