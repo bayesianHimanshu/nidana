@@ -113,7 +113,7 @@ func parseSeries(raw json.RawMessage, asked grid) (Series, error) {
 		return Series{}, fmt.Errorf("not the JSON we expect: %w", err)
 	}
 	points := sent.Values
-	if want := asked.step == 0 && !asked.collected; want && sent.Value != nil {
+	if asked.step == 0 && !asked.collected && sent.Value != nil {
 		points = []json.RawMessage{sent.Value}
 	}
 	if sent.Metric == nil || len(points) == 0 {
