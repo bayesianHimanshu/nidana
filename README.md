@@ -8,13 +8,13 @@ It runs against a made-up online shop on Kubernetes. We plant the faults
 ourselves, so we can score how often the agent gets the answer right.
 
 Status: early. It can look up what changed on a service, who owns it, whether it
-answers, and its most important numbers. It can then ask Claude once for the likely
+answers, its most important numbers, and what its pods wrote to their logs. It can then ask Claude once for the likely
 cause, and check that the evidence behind the answer exists.
 
 ## Try it
 
 You need Go and bash. In one terminal, start a stand-in for ServiceNow and the
-three collectors. Ctrl+C stops them all.
+four collectors. Ctrl+C stops them all.
 
 ```
 make dev
@@ -118,10 +118,10 @@ Saved:  runs/20261224T163000Z-catalog/explain-20261224T163000Z.json
   looked at what a collector that is not in the list would have found.
 - **The model is `anthropic/claude-haiku-5.5`.** To ask another: `explain -model <name>
   <run folder>`. A call takes at most 3 minutes and 16,000 tokens, reasoning included.
-- **What is sent:** the window, every fact with its evidence ID, the summary and commit
-  of a change, the name of the team, and which collectors could not answer. The on-call
-  contact and the rest of the raw records are not. Only providers that say they do not
-  collect the text may answer.
+- **What is sent:** the window, every fact with its evidence ID, also the messages from
+  the logs, the summary and commit of a change, the name of the team, and which
+  collectors could not answer. The on-call contact and the rest of the raw records are
+  not. Only providers that say they do not collect the text may answer.
 - **What is saved:** the prompt, the raw answer, the checked answer, the model, tokens
   and cost, in a new file each time. A failed call is saved too, if a response came
   back. If none did, it can still have cost money: look at OpenRouter.
@@ -226,6 +226,82 @@ Known limits:
 - **"Last seen" and "last answered" can be almost 2 minutes early.** We ask
   Prometheus for only one check a minute, and leave out the seconds.
 
+## Logs
+
+The logs collector asks the Kubernetes API what the pods of the service wrote in the
+last hour of the window. Lines that say the same are one message. This one is made up:
+
+```
+Logs: the messages of each pod, in alphabetical order, times in UTC
+  [E21] catalog-7d9f8b6c54-x2x9z: covers only 10:18:40 to 10:45:00
+      It started then. What ran before it may have had the same messages.
+      Lines: 0 error, 2 warn, 310 info
+    [E22] warn: "cannot save the page", error "disk answered 507 full"
+        2 times, from 10:31:07 to 10:40:52
+    [E23] info: "request"
+        310 times, from 10:18:44 to 10:44:58
+```
+
+How to read it:
+
+- **`covers only` matters most.** About any other time, the log says nothing. In the
+  example there can have been the same error before 10:18: the pod that ran then is
+  gone, and its log with it.
+- **The first time is only the first in that period.** If the period does not begin with
+  the container, and the message is there within its first 5 minutes, the brief adds
+  that it may have begun earlier.
+- **The times are those of Kubernetes,** not those that the program wrote.
+- **The alphabetical order means nothing.** It is there so that no message looks more
+  important than another.
+- **These all mean different things:**
+
+| The brief says | Meaning |
+|---|---|
+| `Lines: 0 error, 0 warn` | We read the log, and there were none in that period. |
+| `no pod at 10:45:02, when we looked` | The list of pods is always about now. If the window ended long ago, there may have been one then. |
+| `it started after 10:45:00` | The pod is newer than the window, so its log cannot say anything about it. |
+| `could not read its log` | There may be something in it. Nobody knows. |
+| `could not check the logs` | The collector could read nothing at all. |
+
+- **After a crash, the log of the container before is read too,** because that is where a
+  Go panic is. It is marked `the container before the present one`.
+- **IDs and the like are replaced** with `[id]`, `[number]`, `[time]`, `[duration]`,
+  `[address]`, `[email]` or `[secret]`. Numbers of up to 3 digits stay, such as a status.
+
+To try it with `make dev`, run `make proxy-logs` in another terminal. It lets the
+collector read the logs of the shop in the cluster, through `kubectl proxy` at
+127.0.0.1:8001. The proxy has all your own rights, so it refuses everything except
+reading the list of the shop's pods and their logs. Any program on your machine can use
+it while it runs. The logs of `make dev-shop` are not in Kubernetes, so the collector
+cannot see those.
+
+**Access.** In the cluster, the collector has an account of its own, which may list the
+pods in `shop` and read their logs, and nothing else. Kubernetes cannot limit that to
+some pods, so the account could read the log of Postgres too. The collector does not: it
+only reads the container that has the name of the service. None of our other programs has
+any access to Kubernetes.
+
+Limits:
+
+- **Only what Kubernetes still has.** The log of a pod that was replaced is gone, and of
+  the containers before the present one, only the last has a log. A log file is replaced
+  at about 10 MiB. We notice that from the oldest line that is left, unless the new file
+  is still empty.
+- **At most an hour, 12 MiB for each log and 8 seconds for all.** If that is not enough,
+  the newest lines are missing, because Kubernetes sends the oldest first. The brief then
+  says `CUT OFF`, and the period ends at the last line we read.
+- **At most 20 logs, 40 messages for each and about 80 in all.** With more than two
+  logs, each gets fewer. Errors, warnings and lines that are not JSON are kept first, then
+  the most frequent. Of more than 200 different messages in one log, only the first 200 are
+  counted one by one. `LEFT OUT` says how many lines have no message in the brief.
+- **Only the level, the message and the error** of a line leave the collector. All lines
+  that say `request` are one message, whatever their status was.
+- **Broken JSON and lines over 64 KiB are only counted,** because we cannot tell what is in
+  them. Of a panic you see the first line, and the rest is only counted.
+- **It cannot know everything private.** It replaces the values of fields such as
+  `order_id` or `customer_name`, and what looks like an ID, an address or a password. A
+  name in the middle of a message looks like any other word, and stays.
+
 ## The shop
 
 The made-up shop that Nidana will investigate is five small services and a
@@ -245,7 +321,7 @@ message that says so. To use your own, see `scripts/with-postgres.sh`.
 
 ## Run it on Kubernetes
 
-This runs fakesnow and the three collectors in a namespace called `nidana`, and
+This runs fakesnow and the four collectors in a namespace called `nidana`, and
 the shop in a namespace called `shop`. Prometheus is in `monitoring`, and the
 made-up customers are in `traffic`. You need nerdctl with BuildKit, kubectl,
 and a cluster whose workers are Multipass VMs called `w1` and `w2`, with a
@@ -253,7 +329,7 @@ storage class called `local-path`. There is no registry: our images are copied
 to the VMs. Only Postgres and Prometheus come from Docker Hub.
 
 ```
-make images              # build all ten images, tagged with the current commit
+make images              # build all eleven images, tagged with the current commit
 make load                # copy them to w1 and w2
 make deploy              # deploy Nidana and wait until it is ready
 make shop-secret         # make up the shop's database passwords; needed only once
@@ -266,7 +342,7 @@ make forward-monitoring  # reach Prometheus at http://127.0.0.1:9090; Ctrl+C sto
 ```
 
 While `make forward` runs, `nidana investigate` works as above, in another
-terminal. Stop `make dev` first, because both use ports 8081 to 8083. For
+terminal. Stop `make dev` first, because both use ports 8081 to 8084. For
 the same reason, stop `make dev-shop` before `make forward-shop`.
 
 - `make images` refuses to run with uncommitted changes, so a tag always
@@ -289,6 +365,8 @@ the same reason, stop `make dev-shop` before `make forward-shop`.
   that short time, no metrics are collected.
 - If you deployed the shop before it had `monitoring-access.yaml`, run
   `make deploy-shop` again, or Prometheus may not look for its pods.
+- `collector-logs` may read the shop's logs because of `logs-access.yaml`, which
+  `make deploy-shop` puts there. Until then, the brief says that it has no right to.
 - `make shop-secret` never changes passwords that exist. Do not delete only the
   Secret `shop-postgres`: Postgres sets its passwords once, when its volume is
   empty, so new ones would not work.
