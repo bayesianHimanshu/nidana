@@ -55,7 +55,9 @@ func TestReport(t *testing.T) {
 	for _, want := range []string{
 		"Score of a/b, 4 tries for each run\n",
 		"FAULTY runs: 2\n  runs/a\n    faulty: catalog, the true change is [E1] CHG7 (inc-1)\n" +
-			"    right: 1 of 3 answers (95% range: 6% to 79%)\n    wrong: 2, unsure: 0, calls that failed: 1\n",
+			"    right: 1 of 3 answers (95% range: 6% to 79%)\n    wrong: 2, unsure: 0, calls that failed: 1\n" +
+			"    the check overruled 0 and dropped claims in 0\n" +
+			"    suspected changes, in 3 answers:\n      [E1] CHG7 config, started 12:00:00: 1  <- the true one\n      none: 2\n",
 		"  Total of 2 runs\n    right: 1 of 4 answers\n    wrong: 2, unsure: 1, calls that failed: 1\n", // and no range
 		"No range for the total: tries on the same run are alike",
 		"HEALTHY runs: 1\n  runs/b\n    healthy: catalog, nothing was planted\n    right: 1 of 2 answers (95% range: 9% to 91%)\n    false alarm: 1,",

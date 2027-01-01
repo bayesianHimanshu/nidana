@@ -40,8 +40,9 @@ type RunResult struct {
 	Until   time.Time      `json:"until"`
 	Label   Label          `json:"label"`
 	Counts  Counts         `json:"counts"`
-	Range   *Range         `json:"range"`  // of the share of right answers; null without an answer
-	Prompt  explain.Prompt `json:"prompt"` // the same for every try
+	Changes []Suspect      `json:"changes"` // null for a healthy run
+	Range   *Range         `json:"range"`   // of the share of right answers; null without an answer
+	Prompt  explain.Prompt `json:"prompt"`  // the same for every try
 	Tries   []Try          `json:"tries"`
 }
 
@@ -60,6 +61,7 @@ func NewResults(jobs []Job, tries []Try) []RunResult {
 			}
 		}
 		r.Counts = count(r.Tries)
+		r.Changes = countSuspects(job.Changes, r.Tries)
 		if n := r.Counts.Answers(); n > 0 {
 			w := wilson(r.Counts.Right, n)
 			r.Range = &w
@@ -83,6 +85,7 @@ func WriteLabels(w io.Writer, jobs []Job, refused []Refused) error {
 	var b strings.Builder
 	for _, job := range jobs {
 		fmt.Fprintf(&b, "%s\n  %s\n", job.Folder, describeLabel(job.Run.Service, job.Label))
+		writeUnseen(&b, job.Label, job.Changes)
 	}
 	writeHealthyNote(&b, slices.ContainsFunc(jobs, func(j Job) bool { return j.Label.Kind == Healthy }))
 	writeRefused(&b, refused)
@@ -130,6 +133,10 @@ func (r Report) writeKind(b *strings.Builder, kind Kind) {
 	for _, x := range runs {
 		fmt.Fprintf(b, "  %s\n    %s\n", x.Folder, describeLabel(x.Service, x.Label))
 		writeCounts(b, kind, x.Counts, x.Range)
+		if kind == Faulty {
+			writeSuspects(b, x.Changes, x.Counts.Answers())
+			writeUnseen(b, x.Label, x.Changes)
+		}
 		all = append(all, x.Tries...)
 	}
 	if len(runs) > 1 {

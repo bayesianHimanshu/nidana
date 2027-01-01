@@ -7,6 +7,7 @@ import (
 	"github.com/bayesianHimanshu/nidana/internal/ask"
 	"github.com/bayesianHimanshu/nidana/internal/check"
 	"github.com/bayesianHimanshu/nidana/internal/explain"
+	"github.com/bayesianHimanshu/nidana/internal/truth"
 )
 
 func answered(o explain.Outcome, suspect string) ask.Call {
@@ -27,6 +28,7 @@ func TestJudge(t *testing.T) {
 	}{
 		{"faulty, the true change", faulty, answered(explain.LikelyCause, "E2"), Right},
 		{"faulty, another change", faulty, answered(explain.LikelyCause, "E1"), Wrong},
+		{"faulty, a harmless change", Label{Kind: Faulty, TrueChange: "E2", Incident: &truth.Record{Harmless: []string{"CHG3"}}}, answered(explain.LikelyCause, "E3"), Wrong},
 		{"faulty, a cause without a change", faulty, answered(explain.LikelyCause, ""), Wrong},
 		{"faulty, nothing wrong", faulty, answered(explain.NothingWrong, ""), Wrong},
 		{"faulty, not clear", faulty, answered(explain.NotClear, ""), Unsure},

@@ -23,6 +23,7 @@ type Job struct {
 	Folder   string
 	Run      evidence.Run
 	Label    Label
+	Changes  []Suspect // the changes in the evidence of a faulty run, not counted yet
 	Question *ask.Question
 }
 
@@ -66,7 +67,7 @@ func prepare(folder string, records []truth.Record) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	return Job{Folder: folder, Run: run, Label: label, Question: question}, nil
+	return Job{Folder: folder, Run: run, Label: label, Changes: suspects(label, items), Question: question}, nil
 }
 
 // Options says how to ask.
