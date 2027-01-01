@@ -20,6 +20,30 @@ func risen() Fact {
 	return f
 }
 
+// before is an onset without a time, but with a range from n values.
+func before(reason UnknownOnset, n int) *Onset {
+	return &Onset{Unknown: reason, Before: &Spread{Lowest: 0, Highest: 0.1}, BeforeValues: n}
+}
+
+func TestUsualIsMixed(t *testing.T) {
+	usual := Exactly(0.3)
+	for reason, want := range map[UnknownOnset]bool{
+		OnsetTooFew: true, OnsetEarlier: true,
+		OnsetKnown: false, OnsetGap: false, OnsetTooRecent: false, OnsetTooFaint: false, OnsetInAndOut: false,
+	} {
+		m := Metric{Usual: &Usual{usual, usual, usual}, Onset: &Onset{Unknown: reason}}
+		if got := m.UsualIsMixed(); got != want {
+			t.Errorf("%q: %v, want %v", reason, got, want)
+		}
+		if m.Usual = nil; m.UsualIsMixed() {
+			t.Errorf("%q: mixed, but there is no usual", reason)
+		}
+	}
+	if (&Metric{Usual: &Usual{usual, usual, usual}}).UsualIsMixed() {
+		t.Error("mixed, but nothing changed")
+	}
+}
+
 func TestOnsetCheck(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -29,6 +53,20 @@ func TestOnsetCheck(t *testing.T) {
 		{"known", func(*Fact) {}, ""},
 		{"none, as in an old run", func(f *Fact) { f.Metric.Onset = nil }, ""},
 		{"not known", func(f *Fact) { f.Metric.Onset = &Onset{Unknown: OnsetGap} }, ""},
+		{"few before", func(f *Fact) { f.Metric.Onset = before(OnsetTooFew, 1) }, ""},
+		{"long ago", func(f *Fact) { f.Metric.Onset = before(OnsetEarlier, 6) }, ""},
+		{"hidden by a gap", func(f *Fact) { f.Metric.Onset = before(OnsetGap, 6) }, ""},
+		{"a range from no values", func(f *Fact) { f.Metric.Onset = before(OnsetTooFew, 0) }, "0 values"},
+		{"a range from less than none", func(f *Fact) { f.Metric.Onset = before(OnsetTooFew, -1) }, "-1 values"},
+		{"values without a range", func(f *Fact) { f.Metric.Onset = &Onset{Unknown: OnsetTooFew, BeforeValues: 3} }, "3 values"},
+		{"values and times", func(f *Fact) { f.Metric.Onset.BeforeValues = 6 }, "6 values"},
+		{"few, but enough", func(f *Fact) { f.Metric.Onset = before(OnsetTooFew, 6) }, "not too few"},
+		{"long ago, but few", func(f *Fact) { f.Metric.Onset = before(OnsetEarlier, 5) }, "too few"},
+		{"a range without a clear change", func(f *Fact) { f.Metric.Onset = before(OnsetTooFaint, 6) }, "clear change"},
+		{"in the range, and no times", func(f *Fact) {
+			f.Metric.Onset = before(OnsetTooFew, 3)
+			f.Metric.Onset.Before.Highest = 0.4
+		}, "in the range from before"},
 		{"it fell", func(f *Fact) { f.Metric.Onset.Before = &Spread{Lowest: 0.5, Highest: 0.6} }, ""},
 		{"until now", func(f *Fact) { f.Metric.Onset.Between.By = noon }, ""},
 		{"empty", func(f *Fact) { f.Metric.Onset = &Onset{} }, "either"},

@@ -39,6 +39,25 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// Runs saved before step 15 have no range for a change without a time.
+func TestLoadOldOnset(t *testing.T) {
+	const fact = `[{"id":"E1","fact":{"kind":"metric","service_id":"checkout","subject":"failed_calls_per_second","time":"2026-12-24T16:00:00Z",
+		"metric":{"of":{"target":"stock","outcome":"timed out"},"unit":"per_second","now":{"from":0.4,"to":0.4},"missing":"",
+		"usual":{"median":{"from":0.3,"to":0.3},"lowest":{"from":0,"to":0},"highest":{"from":0.5,"to":0.5}},"earlier":11,
+		"onset":{"between":null,"unknown":"too_few_values","before":null}}}}]`
+	folder := savedRun(t)
+	if err := os.WriteFile(filepath.Join(folder, "evidence.json"), []byte(fact), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, items, err := Load(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := items[0].Fact.Metric; !m.UsualIsMixed() || m.Onset.Before != nil || m.Onset.BeforeValues != 0 {
+		t.Errorf("got %+v with %+v", m, m.Onset)
+	}
+}
+
 func TestLoadRefuses(t *testing.T) {
 	tests := []struct {
 		name, file, from, to string
