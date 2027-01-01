@@ -200,7 +200,9 @@ func (r *report) addNumber(n number) error {
 			order, from[n.from+byMinute] = append(order, n.from+byMinute), r.minutes(n)
 		}
 	}
-	if m.Now != nil && n.first != nil {
+	// If it was not 0 before the onset, the first event belongs to something older.
+	older := m.Onset != nil && m.Onset.Before != nil && m.Onset.Before.Highest > 0
+	if m.Now != nil && n.first != nil && !older {
 		m.FirstCounted = &n.first.span
 		order = n.first.show(r, order, from)
 	}

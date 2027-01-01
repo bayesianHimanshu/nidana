@@ -80,7 +80,12 @@ func (r *report) onset(n number, m *incident.Metric) (*incident.Onset, error) {
 	if now := m.Now.From; c == nil && now >= m.Usual.Lowest.From && now <= m.Usual.Highest.From {
 		return nil, nil
 	}
-	return &incident.Onset{Unknown: unknown}, nil
+	o := &incident.Onset{Unknown: unknown}
+	if c != nil { // then it is a clear one
+		o.Before = &incident.Spread{Lowest: c.lowest, Highest: c.highest}
+		o.BeforeValues = max(countUsual(points[:c.start], r.until), 1)
+	}
+	return o, nil
 }
 
 // oneEvent returns by how much a single event, such as one failed call, changes
