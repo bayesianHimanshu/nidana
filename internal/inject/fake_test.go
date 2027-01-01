@@ -229,10 +229,15 @@ func readCluster(file string) (*fakeCluster, error) {
 	return &c, json.Unmarshal(raw, &c)
 }
 
+// writeCluster replaces the file in one step. The injector kills a kubectl that takes
+// too long, and a file that was only half written would break the test.
 func writeCluster(file string, c *fakeCluster) error {
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(file, raw, 0o600)
+	if err := os.WriteFile(file+".new", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(file+".new", file)
 }
