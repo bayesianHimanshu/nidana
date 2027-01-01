@@ -97,6 +97,28 @@ func TestExtraChanges(t *testing.T) {
 	count("16")
 }
 
+// TestLaterChange adds a change from the future. It is there, but nobody who asks
+// like the changes collector sees it before its time.
+func TestLaterChange(t *testing.T) {
+	h, file := newExtraServer(t)
+	started := time.Now().Add(4 * time.Minute).UTC().Truncate(time.Second)
+	raw, err := json.Marshal([]incident.Change{{
+		ID: "CHG0030017", ServiceID: "checkout", Kind: incident.ChangeConfig,
+		Started: started, Finished: started.Add(time.Second), Commit: "abc", Summary: "Made-up change",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, string(raw))
+	for until, want := range map[time.Time]bool{started.Add(-time.Second): false, started: true} {
+		rec := get(t, h, http.MethodGet, changesURL+q("sysparm_query",
+			"cmdb_ci="+sysID("cmdb_ci_service", "checkout")+"^work_start<="+until.Format(snowTime)))
+		if found := strings.Contains(rec.Body.String(), "CHG0030017"); rec.Code != http.StatusOK || found != want {
+			t.Errorf("until %s: status %d, found %v, want %v", until, rec.Code, found, want)
+		}
+	}
+}
+
 func TestExtraChangesBroken(t *testing.T) {
 	const good = `{"ID":"CHG0030017","ServiceID":"checkout","Kind":"release",` +
 		`"Started":"2026-12-24T10:00:00Z","Finished":"2026-12-24T10:01:00Z","Commit":"abc","Summary":"x"}`
