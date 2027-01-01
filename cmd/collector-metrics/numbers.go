@@ -13,16 +13,16 @@ import (
 	"github.com/bayesianHimanshu/nidana/internal/prom"
 )
 
-// addNumbers adds one fact for each number Prometheus has about the service.
+// numbers lists the numbers Prometheus has about the service, one for each fact.
 // Numbers it never had since req.Since are left out, such as those of a database
 // for a service that has none.
-func (r *report) addNumbers() error {
+func (r *report) numbers() ([]number, error) {
 	edges, err := bucketEdges(r.answers[qEdges])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(edges) == 0 && len(r.answers[qDuration]) > 0 {
-		return errors.New("there are durations of requests in Prometheus, but no edges of buckets")
+		return nil, errors.New("there are durations of requests in Prometheus, but no edges of buckets")
 	}
 
 	// For each route: requests, share of 5xx, duration.
@@ -40,7 +40,7 @@ func (r *report) addNumbers() error {
 			if kind.name == incident.MetricDuration {
 				n.toRange = edges.around
 				if n.requests = sameRoute(r.answers[qRequests], s); n.requests == nil {
-					return fmt.Errorf("there are durations for %s %s, but no number of requests", n.of.Method, n.of.Route)
+					return nil, fmt.Errorf("there are durations for %s %s, but no number of requests", n.of.Method, n.of.Route)
 				}
 			}
 			routes = append(routes, n)
@@ -81,7 +81,7 @@ func (r *report) addNumbers() error {
 	)
 	for i := range r.answers[qConnections] { // at most one
 		if len(r.answers[qLimit]) == 0 {
-			return errors.New("there are connections in use, but not their limit")
+			return nil, errors.New("there are connections in use, but not their limit")
 		}
 		numbers = append(numbers, number{
 			name: incident.MetricConnections, from: qConnections, series: &r.answers[qConnections][i],
@@ -89,12 +89,7 @@ func (r *report) addNumbers() error {
 		})
 	}
 
-	for _, n := range numbers {
-		if err := r.addNumber(n); err != nil {
-			return err
-		}
-	}
-	return nil
+	return numbers, nil
 }
 
 // number is one series, and what we need to know to make a fact of it.
@@ -109,25 +104,39 @@ type number struct {
 
 	requests *prom.Series // for a percentile: requests per second, for the same route
 	limit    *prom.Series // for connections
+	first    *first       // when it was first counted, if that is known
 }
 
 func (n number) alwaysZero() bool {
 	return !slices.ContainsFunc(n.series.Points, func(p prom.Point) bool { return p.Value != 0 })
 }
 
-func (r *report) addNumber(n number) error {
-	m := &incident.Metric{Of: n.of, Unit: incident.UnitOf(n.name)}
-
-	var earlier []float64
-	var now *float64
-	for _, p := range n.series.Points {
+// values returns the values of s, which is a series of n. It is an error if one of
+// them cannot be right.
+func (n number) values(s *prom.Series) ([]prom.Point, error) {
+	points := slices.Clone(s.Points)
+	for i, p := range points {
 		if math.IsInf(p.Value, 0) || (math.IsNaN(p.Value) && n.name != incident.MetricErrorShare && n.name != incident.MetricDuration) {
-			return fmt.Errorf("got %v from Prometheus for %s", p.Value, n.name)
+			return nil, fmt.Errorf("got %v from Prometheus for %s", p.Value, n.name)
 		}
 		// Dividing two sums that should be equal can give a tiny bit more than 1.
 		if n.name == incident.MetricErrorShare && math.Abs(p.Value-1) < almost {
-			p.Value = 1
+			points[i].Value = 1
 		}
+	}
+	return points, nil
+}
+
+func (r *report) addNumber(n number) error {
+	m := &incident.Metric{Of: n.of, Unit: incident.UnitOf(n.name)}
+
+	points, err := n.values(n.series)
+	if err != nil {
+		return err
+	}
+	var earlier []float64
+	var now *float64
+	for _, p := range points {
 		if p.Time.Equal(r.until) {
 			now = &p.Value
 			continue
@@ -182,6 +191,18 @@ func (r *report) addNumber(n number) error {
 	if n.limit != nil {
 		order, from[qLimit] = append(order, qLimit), n.limit
 		m.Limit = &n.limit.Points[len(n.limit.Points)-1].Value // the newest there is
+	}
+	if m.Now != nil && m.Usual != nil && incident.HasOnset(n.name) {
+		if m.Onset, err = r.onset(n, m); err != nil {
+			return err
+		}
+		if m.Onset != nil {
+			order, from[n.from+byMinute] = append(order, n.from+byMinute), r.minutes(n)
+		}
+	}
+	if m.Now != nil && n.first != nil {
+		m.FirstCounted = &n.first.span
+		order = n.first.show(r, order, from)
 	}
 	return r.add(incident.Fact{Kind: incident.FactMetric, Subject: n.name, Metric: m}, order, from)
 }

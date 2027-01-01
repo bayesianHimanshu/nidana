@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/bayesianHimanshu/nidana/internal/collector"
@@ -15,7 +17,7 @@ import (
 // More than this is an error: cutting something off could mislead.
 const (
 	maxFacts = 100
-	maxRaw   = 64 << 10 // bytes for one fact; a day of one series is about 11 KB
+	maxRaw   = 72 << 10 // bytes for one fact; a day of one series is about 11 KB, 2 hours by the minute 4 KB, and 2 hours as collected 11 KB
 )
 
 // metrics reports a service's state and numbers. It implements
@@ -36,6 +38,8 @@ func (m *metrics) Collect(ctx context.Context, req collector.Request) ([]inciden
 	// Whole seconds: Prometheus rounds the times in its answers, and we compare
 	// them with ours.
 	req.Until = req.Until.Truncate(time.Second)
+	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
+	defer cancel()
 	queries := newQueries(req)
 	answers, err := ask(ctx, m.prom, queries)
 	if err != nil {
@@ -51,8 +55,17 @@ func (m *metrics) Collect(ctx context.Context, req collector.Request) ([]inciden
 	if err := r.addStates(); err != nil {
 		return nil, err
 	}
-	if err := r.addNumbers(); err != nil {
+	numbers, err := r.numbers()
+	if err != nil {
 		return nil, err
+	}
+	if err := r.findFirst(ctx, m.prom, numbers); err != nil {
+		return nil, err
+	}
+	for _, n := range numbers {
+		if err := r.addNumber(n); err != nil {
+			return nil, err
+		}
 	}
 	return r.evidence, nil
 }
@@ -79,13 +92,13 @@ func (r *report) add(f incident.Fact, order []string, from map[string]*prom.Seri
 		return fmt.Errorf("there are more than %d facts about %s", maxFacts, r.service)
 	}
 
-	var asked string
+	var asked []string
 	raw := map[string]json.RawMessage{} // null if Prometheus had nothing
-	for i, name := range order {
-		if i > 0 {
-			asked += " and "
+	for _, name := range order {
+		// Two series can come from the same query.
+		if q := r.queries[name].String(); !slices.Contains(asked, q) {
+			asked = append(asked, q)
 		}
-		asked += r.queries[name].String()
 		raw[name] = nil
 		if s := from[name]; s != nil {
 			raw[name] = s.Raw
@@ -99,7 +112,7 @@ func (r *report) add(f incident.Fact, order []string, from map[string]*prom.Seri
 		return fmt.Errorf("the answer of Prometheus behind one fact (%s) is bigger than %d bytes", f.Subject, maxRaw)
 	}
 	r.evidence = append(r.evidence, incident.Evidence{
-		Collector: "metrics", Query: asked, Observed: r.observed, Fact: f, Raw: encoded,
+		Collector: "metrics", Query: strings.Join(asked, " and "), Observed: r.observed, Fact: f, Raw: encoded,
 	})
 	return nil
 }

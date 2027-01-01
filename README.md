@@ -163,6 +163,19 @@ The brief describes and does not judge. How to read it:
   knows how many requests fell between them. `more than 10s` is above the last edge.
   With fewer than 20 requests, there is no percentile.
 - **0 is only written for a real 0.** Very little is `under 0.1%`.
+- **`left its earlier range (0% to 4%) between 10:20 and 10:32 UTC`** means that the
+  number was between 0% and 4% before, and has stayed outside of that since some
+  moment between the two times. Compare that with when a change started and finished:
+  - the change finished before 10:20: it came first
+  - it started after 10:32: it came later, so it did not begin this
+  - anything else: nobody can tell from this which came first. That speaks neither
+    for the change nor against it.
+- **`first counted between 10:27:05 and 10:27:20 UTC`** is there if there were none
+  at all before. It comes from the counters themselves, so it is much more exact.
+  The cause can still be a little older: it takes a while until something fails.
+- **`start not known`** says why: it is too recent, too faint, went in and out, has
+  too few values before it, has values missing around it, or began more than 2 hours
+  before the end of the window.
 - **These all mean different things:**
 
 | The brief says | Meaning |
@@ -180,7 +193,29 @@ Known limits:
   one single 5xx can still show as 0%.
 - **A fault that lasts long becomes usual.** If it began more than half of the
   window ago, the middle value is from the fault. Look at the lowest and highest too,
-  or use a longer window.
+  or use a longer window. The start is still found, because each value is compared
+  with those before it, not with "usual". So a number can be inside its usual range
+  and still have left its earlier one: `usual 1% (0% to 41%); left its earlier range
+  (0% to 4%) between ...`.
+- **The two times are about 10 to 13 minutes apart for a sudden change,** and 20 to 40
+  for a slow rise. Every value is about 5 minutes, and chance makes them jump around.
+  A new fault gets its times after about 6 minutes.
+- **Weak faults often have no times.** A wrong time is worse than none. With 26
+  requests a minute, a share of errors that goes from 0% to 10% nearly always has
+  them, and one from 2% to 20% in 4 of 5 runs. From 2% to 8% there are none. More
+  requests make fainter faults visible.
+- **The times can be wrong,** mostly for slow and faint rises. In a simulation with
+  noise, all times for sudden changes were right, and more than 99 of 100 for slow
+  rises. The rarest kind, from 0% to 10% over 40 minutes, was right in 95 of 100.
+- **Percentiles and connections have no times.** A percentile is only two edges, and of
+  the connections we only see those at the moment of a scrape.
+- **"First counted" can start with a new pod.** If the pod already had some at its
+  first scrape, the first time is when its process started, as the pod says itself.
+  That value can be up to 1 second too early, and we leave out the rest of the second.
+  It comes from the clock of the pod's machine and the second time from that of
+  Prometheus, so it is only right if the two clocks agree.
+- **"First counted" is left out** if such a pod does not say when it started, or says
+  something that cannot be right, or if a single one came long before the others.
 - **Usual does not know the time of day.** A quiet night and a busy noon count the
   same.
 - **After Prometheus starts, there are no numbers for about 4 minutes.** It must

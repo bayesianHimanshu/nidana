@@ -33,6 +33,9 @@ type Point struct {
 type grid struct {
 	start, end time.Time
 	step       time.Duration
+	// collected means every value between start and end, at whatever moment
+	// Prometheus collected it. Then there is no step.
+	collected bool
 }
 
 // has reports whether t is one of the moments. Prometheus counts in milliseconds.
@@ -41,7 +44,7 @@ func (g grid) has(t time.Time) bool {
 	if since < 0 || t.After(g.end) {
 		return false
 	}
-	return since == 0 || (g.step > 0 && since%g.step == 0)
+	return g.collected || since == 0 || (g.step > 0 && since%g.step == 0)
 }
 
 // parse turns the body of an answer into series. It believes nothing it can
@@ -78,7 +81,7 @@ func parse(statusCode int, status string, body []byte, asked grid) ([]Series, er
 		return nil, fmt.Errorf("it comes with a warning: %s", strings.Join(answer.Warnings, "; "))
 	}
 	want := "vector" // values at one moment
-	if asked.step > 0 {
+	if asked.step > 0 || asked.collected {
 		want = "matrix" // values at many moments
 	}
 	if answer.Data.ResultType != want {
@@ -110,7 +113,7 @@ func parseSeries(raw json.RawMessage, asked grid) (Series, error) {
 		return Series{}, fmt.Errorf("not the JSON we expect: %w", err)
 	}
 	points := sent.Values
-	if asked.step == 0 && sent.Value != nil {
+	if asked.step == 0 && !asked.collected && sent.Value != nil {
 		points = []json.RawMessage{sent.Value}
 	}
 	if sent.Metric == nil || len(points) == 0 {

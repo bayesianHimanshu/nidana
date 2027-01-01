@@ -75,10 +75,12 @@ func (r *report) readStates() error {
 
 // scrapes returns how often Prometheus collected in the 5 minutes before t.
 func (r *report) scrapes(t time.Time) int {
-	for _, s := range r.answers[qCoverage] { // at most one
-		for _, p := range s.Points {
-			if p.Time.Equal(t) {
-				return int(p.Value)
+	for _, query := range []string{qCoverage, qCoverage + byMinute} {
+		for _, s := range r.answers[query] { // at most one
+			for _, p := range s.Points {
+				if p.Time.Equal(t) {
+					return int(p.Value)
+				}
 			}
 		}
 	}

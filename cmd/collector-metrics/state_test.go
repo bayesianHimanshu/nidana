@@ -162,7 +162,12 @@ func TestThePastIsAskedAboutThePast(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 288 values in 24 hours. The first is about the 5 minutes that end at 12:05.
-	want := map[string]bool{"2020-03-01T12:00:00Z": true, "2020-02-29T12:05:00Z to 2020-03-01T12:00:00Z every 300": true}
+	// The last 2 hours are also asked about minute by minute.
+	want := map[string]bool{
+		"2020-03-01T12:00:00Z": true,
+		"2020-02-29T12:05:00Z to 2020-03-01T12:00:00Z every 300": true,
+		"2020-03-01T10:00:00Z to 2020-03-01T12:00:00Z every 60":  true,
+	}
 	if len(asked) != len(want) {
 		t.Errorf("asked about %v, want %v", asked, want)
 	}

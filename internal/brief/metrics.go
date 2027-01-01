@@ -103,7 +103,7 @@ func writeNumbers(b *strings.Builder, title string, numbers []incident.Evidence,
 			writeZeros(w, numbers[:n])
 		} else {
 			e := numbers[0]
-			_, _ = fmt.Fprintf(w, "    [%s] %s\t%s\t%s\n", e.ID, label(e.Fact), nowText(e.Fact), usualText(e.Fact.Metric, most))
+			_, _ = fmt.Fprintf(w, "    [%s] %s\t%s\t%s%s\n", e.ID, label(e.Fact), nowText(e.Fact), usualText(e.Fact.Metric, most), onsetText(e.Fact)+firstText(e.Fact))
 		}
 		numbers = numbers[n:]
 	}
@@ -213,6 +213,73 @@ func usualText(m *incident.Metric, most int) string {
 		text += fmt.Sprintf(", from %d values", m.Earlier)
 	}
 	return text
+}
+
+// onsetText writes when the number left the range it was in before, or why nobody
+// can tell. It is empty if there is nothing to say.
+func onsetText(f incident.Fact) string {
+	o := f.Metric.Onset
+	if o == nil {
+		return ""
+	}
+	if o.Between == nil {
+		return "; start not known: " + unknownText(o.Unknown)
+	}
+	unit := f.Metric.Unit
+	before := valueText(o.Before.Lowest, unit)
+	if o.Before.Highest != o.Before.Lowest {
+		before += " to " + valueText(o.Before.Highest, unit)
+	}
+	return fmt.Sprintf("; left its earlier range (%s) between %s", before, spanText(*o.Between, f.Time))
+}
+
+// firstText writes when the first event was counted, with seconds: the two times
+// are often only one scrape apart.
+func firstText(f incident.Fact) string {
+	first := f.Metric.FirstCounted
+	if first == nil {
+		return ""
+	}
+	return "; first counted between " + timesText(first.After, first.By, f.Time, ":05")
+}
+
+func unknownText(u incident.UnknownOnset) string {
+	switch u {
+	case incident.OnsetEarlier:
+		return "it began before the part we looked at closely"
+	case incident.OnsetGap:
+		return "values are missing around it"
+	case incident.OnsetTooFew:
+		return "too few values before it"
+	case incident.OnsetTooRecent:
+		return "too recent to tell from one odd minute"
+	case incident.OnsetTooFaint:
+		return "too faint to tell"
+	case incident.OnsetInAndOut:
+		return "it went in and out of its range"
+	}
+	return clean(string(u)) // not reached: internal/collect refuses other reasons
+}
+
+// spanText writes two times in whole minutes. The first is rounded down and the
+// second up, so what lies between the times also lies between what is shown.
+func spanText(s incident.Span, now time.Time) string {
+	after, by := s.After.UTC().Truncate(time.Minute), s.By.UTC().Truncate(time.Minute)
+	if by.Before(s.By) {
+		by = by.Add(time.Minute)
+	}
+	return timesText(after, by, now, "")
+}
+
+// timesText leaves out the date if both times are on the same day as now. seconds
+// is added to the layout, and can be empty.
+func timesText(after, by, now time.Time, seconds string) string {
+	after, by = after.UTC(), by.UTC()
+	layout := "15:04" + seconds
+	if today := now.UTC().Format(time.DateOnly); after.Format(time.DateOnly) != today || by.Format(time.DateOnly) != today {
+		layout = "2006-01-02 " + layout
+	}
+	return after.Format(layout) + " and " + by.Format(layout) + " UTC"
 }
 
 func rangeText(r incident.Range, unit string) string {

@@ -86,6 +86,39 @@ func TestQueryRange(t *testing.T) {
 	}
 }
 
+func TestSamples(t *testing.T) {
+	c := newClient(t, time.Minute, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/api/v1/query" || len(q) != 3 || q.Get("query") != `up{pod="a"}[60s]` || q.Get("time") != "2020-01-02T03:05:05Z" {
+			t.Errorf("got %s %s", r.Method, r.URL)
+		}
+		answer(200, matrix(`{"metric":{"pod":"a"},"values":[[1577934250.123,"1"],[1577934265.127,"0"]]}`))(w, r)
+	})
+	got, err := c.Samples(t.Context(), `up{pod="a"}`, past, past.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[0].Points) != 2 || got[0].Points[1].Value != 0 || !got[0].Points[0].Time.Equal(past.Add(5123*time.Millisecond)) {
+		t.Errorf("got %+v", got)
+	}
+
+	for name, body := range map[string]string{
+		"a value from before":   matrix(`{"metric":{},"values":[[1577934240,"1"]]}`),
+		"a value from after":    matrix(`{"metric":{},"values":[[1577934306,"1"]]}`),
+		"values at one moment":  vector(`{"metric":{},"value":[1577934250,"1"]}`),
+		"values not in order":   matrix(`{"metric":{},"values":[[1577934265,"1"],[1577934250,"1"]]}`),
+		"a series without them": matrix(`{"metric":{}}`),
+	} {
+		c := newClient(t, time.Minute, answer(200, body))
+		if got, err := c.Samples(t.Context(), "up", past, past.Add(time.Minute)); err == nil {
+			t.Errorf("%s: got %+v, want an error", name, got)
+		}
+	}
+	if _, err := c.Samples(t.Context(), "up", past, past); err == nil {
+		t.Error("no time to look at, and no error")
+	}
+}
+
 func TestNoDataIsNotAnError(t *testing.T) {
 	got, err := newClient(t, time.Minute, answer(200, vector(""))).Query(t.Context(), "x", past)
 	if err != nil || len(got) != 0 {

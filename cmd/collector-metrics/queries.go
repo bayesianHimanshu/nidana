@@ -16,7 +16,7 @@ import (
 // cuts off an answer after 10 seconds. So we stop at 8, and our own error still
 // arrives, which says more than "it did not answer".
 const (
-	totalTimeout = 8 * time.Second // for all queries together
+	totalTimeout = 8 * time.Second // for all queries together, also those that are only asked later
 	atOnce       = 4               // how many run at the same time, so that we do not crowd Prometheus
 )
 
@@ -46,18 +46,26 @@ const (
 	qLimit        = "connections_limit"
 )
 
+// byMinute is added to the name of a query that asks for the same 5-minute
+// values, but for one every minute. See onset.go.
+const byMinute = "_by_minute"
+
 // query is one question for Prometheus, with the time it is about.
 type query struct {
 	expr       string
-	start, end time.Time // the same for a question about one moment
-	isRange    bool
+	start, end time.Time     // the same for a question about one moment
+	step       time.Duration // from one value to the next; 0 for a question about one moment
+	collected  bool          // every value as it was collected, not one for each step
 }
 
 func (q query) String() string {
-	if !q.isRange {
+	if q.collected {
+		return fmt.Sprintf("%s from %s to %s as collected", q.expr, q.start.Format(time.RFC3339), q.end.Format(time.RFC3339))
+	}
+	if q.step == 0 {
 		return fmt.Sprintf("%s at %s", q.expr, q.end.Format(time.RFC3339))
 	}
-	return fmt.Sprintf("%s from %s to %s every %s", q.expr, q.start.Format(time.RFC3339), q.end.Format(time.RFC3339), window)
+	return fmt.Sprintf("%s from %s to %s every %s", q.expr, q.start.Format(time.RFC3339), q.end.Format(time.RFC3339), q.step)
 }
 
 // newQueries returns every query for one request. All their times come from the
@@ -70,6 +78,9 @@ func newQueries(req collector.Request) map[string]query {
 	until := req.Until.UTC()
 	steps := int(min(until.Sub(req.Since), maxHistory) / window)
 	start := until.Add(-time.Duration(max(steps-1, 0)) * window)
+	// The first of these values starts after req.Since too.
+	minutes := int(min(until.Sub(req.Since)-window, lookBack) / time.Minute)
+	look := until.Add(-time.Duration(max(minutes, 0)) * time.Minute)
 
 	// The name has been checked, so it has no quotes or backslashes.
 	fill := strings.NewReplacer(
@@ -77,9 +88,9 @@ func newQueries(req collector.Request) map[string]query {
 		"$REQUESTS", `shop_http_requests_total{job="shop",service="`+req.Service+`",route!~"/healthz|/readyz|/metrics"`,
 	).Replace
 	moment := func(expr string) query { return query{expr: fill(expr), start: until, end: until} }
-	history := func(expr string) query { return query{expr: fill(expr), start: start, end: until, isRange: true} }
+	history := func(expr string) query { return query{expr: fill(expr), start: start, end: until, step: window} }
 
-	return map[string]query{
+	queries := map[string]query{
 		// For all services: we also need to know whether those that call this
 		// one answer, and whether Prometheus has any data at all.
 		qUp: moment(`up{job="shop"}`),
@@ -114,13 +125,17 @@ func newQueries(req collector.Request) map[string]query {
 		qConnections:  history(`max(max_over_time(shop_db_connections_in_use{job="shop",service="$SERVICE"}[5m]))`),
 		qLimit:        history(`max(max_over_time(shop_db_connections_limit{job="shop",service="$SERVICE"}[5m]))`),
 	}
+	for _, name := range []string{qCoverage, qRequests, qErrorShare, qFailedCalls, qReceived, qTransactions} {
+		q := queries[name]
+		q.start, q.step = look, time.Minute
+		queries[name+byMinute] = q
+	}
+	return queries
 }
 
 // ask runs all queries, a few at a time. If one fails, it stops the others and
 // returns that error: half of the answers could look like a whole answer.
 func ask(ctx context.Context, client *prom.Client, queries map[string]query) (map[string][]prom.Series, error) {
-	ctx, cancelAll := context.WithTimeout(ctx, totalTimeout)
-	defer cancelAll()
 	// The first error given to stop is kept as the cause. Later ones, such as
 	// from the queries that it stops, are ignored.
 	ctx, stop := context.WithCancelCause(ctx)
@@ -140,9 +155,12 @@ func ask(ctx context.Context, client *prom.Client, queries map[string]query) (ma
 			}
 			var series []prom.Series
 			var err error
-			if q.isRange {
-				series, err = client.QueryRange(ctx, q.expr, q.start, q.end, window)
-			} else {
+			switch {
+			case q.collected:
+				series, err = client.Samples(ctx, q.expr, q.start, q.end)
+			case q.step > 0:
+				series, err = client.QueryRange(ctx, q.expr, q.start, q.end, q.step)
+			default:
 				series, err = client.Query(ctx, q.expr, q.end)
 			}
 			if err != nil {

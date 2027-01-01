@@ -133,6 +133,12 @@ func describe(e incident.Evidence) (map[string]any, error) {
 		if m.Limit != nil {
 			f["limit"] = *m.Limit
 		}
+		if m.Onset != nil {
+			f["onset"] = m.Onset
+		}
+		if m.FirstCounted != nil {
+			f["first_counted"] = m.FirstCounted
+		}
 	default:
 		return nil, fmt.Errorf("unknown kind of fact %q", e.Fact.Kind)
 	}

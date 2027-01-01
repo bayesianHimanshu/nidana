@@ -96,6 +96,16 @@ type Metric struct {
 
 	Requests *int64   `json:"requests,omitempty"` // for a percentile: how many requests are behind Now
 	Limit    *float64 `json:"limit,omitempty"`    // for connections: the most a pod can use
+
+	// Onset says when the number left the range it was in before. It is left out
+	// if nothing shows that it did, and in runs saved before there were onsets.
+	Onset *Onset `json:"onset,omitempty"`
+	// FirstCounted is set if every value was 0 before the present ones: the two
+	// scrapes that the first event was counted between. If a new pod already had
+	// some at its first scrape, After is the start of its process. It is much more
+	// exact than Onset. What is behind it can have begun a little earlier, because it takes a
+	// while until something is counted.
+	FirstCounted *Span `json:"first_counted,omitempty"`
 }
 
 // Of says what exactly was counted. Only the fields that make sense for the
@@ -158,7 +168,7 @@ func (f Fact) Check() error {
 	case FactState:
 		return f.checkState()
 	case FactMetric:
-		if err := f.Metric.check(f.Subject); err != nil {
+		if err := f.Metric.check(f.Subject, f.Time); err != nil {
 			return fmt.Errorf("%s: %w", f.Subject, err)
 		}
 	}
@@ -179,7 +189,7 @@ func (f Fact) checkState() error {
 	return nil
 }
 
-func (m *Metric) check(name string) error {
+func (m *Metric) check(name string, at time.Time) error {
 	unit, known := metricUnits[name]
 	if !known {
 		return errors.New("unknown number")
@@ -234,7 +244,7 @@ func (m *Metric) check(name string) error {
 	if (m.Limit != nil) != (name == MetricConnections) {
 		return errors.New("connections, and only those, must have a limit")
 	}
-	return nil
+	return m.checkOnset(name, at)
 }
 
 // check returns an error unless exactly the fields that belong to the number
