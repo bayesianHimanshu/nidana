@@ -176,6 +176,12 @@ The brief describes and does not judge. How to read it:
 - **`start not known`** says why: it is too recent, too faint, went in and out, has
   too few values before it, has values missing around it, or began more than 2 hours
   before the end of the window.
+- **`before the change: 0%, from 3 values`** can follow if the number clearly changed.
+  It is the range from before, and how many 5-minute values it comes from. Compare now
+  with that. A few values are weak evidence, but they are not nothing.
+- **`which includes values from after the change`** means that "usual" is no fair
+  comparison: now can be inside it only because of the change. It does not say which
+  side is the good one. A repair is a change too.
 - **These all mean different things:**
 
 | The brief says | Meaning |
@@ -197,6 +203,21 @@ Known limits:
   with those before it, not with "usual". So a number can be inside its usual range
   and still have left its earlier one: `usual 1% (0% to 41%); left its earlier range
   (0% to 4%) between ...`.
+- **Sometimes the model gets no "usual".** If the number clearly changed, but there are
+  fewer than 6 values before that, or it was more than 2 hours before the end of the
+  window, the model gets `null` and the reason, and the range before the change. The
+  brief still shows the numbers. If the start is known or hidden by missing values, the
+  model gets both, although "usual" can have values from the fault then too.
+- **A healthy service can lose its "usual" too.** In a window of 1 hour, chance alone
+  looked like a clear change for 3 of 450 simulated numbers, and a run has several. It
+  also happens after a repair, or if the traffic only began within the window.
+- **The range before the change can have a part of the change in it,** above all if it
+  comes from only 1 or 2 values. Use a longer window if you can.
+- **Older runs do not have that range.** For too few values, the model then only learns
+  that the number changed, and not from what. If the change began more than 2 hours
+  before the end, it gets the mixed numbers and the warning.
+- **Update `nidana` before the collector.** An older `nidana` refuses the numbers of a
+  newer metrics collector if they have such a range.
 - **The two times are about 10 to 13 minutes apart for a sudden change,** and 20 to 40
   for a slow rise. Every value is about 5 minutes, and chance makes them jump around.
   A new fault gets its times after about 6 minutes.
