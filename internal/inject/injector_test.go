@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ type lab struct {
 	out *bytes.Buffer
 }
 
-// newLab returns a cluster with a healthy shop. The planted image is on the nodes.
+// newLab returns a cluster with a healthy shop. The images of all faults are on the
+// nodes.
 func newLab(t *testing.T) *lab {
 	t.Helper()
 	dir := t.TempDir()
@@ -37,7 +39,11 @@ func newLab(t *testing.T) *lab {
 	}
 	l := &lab{t: t, dir: dir, out: &bytes.Buffer{}}
 	l.in = testInjector(dir, l.out)
-	l.save(&fakeCluster{Image: oldImage, OnNodes: []string{oldImage, otherImage, plantedImage(t)}, ServedAfter: 2})
+	onNodes := []string{oldImage, otherImage}
+	for _, f := range Faults() {
+		onNodes = append(onNodes, imageOf(t, f))
+	}
+	l.save(&fakeCluster{Image: oldImage, OnNodes: onNodes, ServedAfter: 2})
 	return l
 }
 
@@ -49,9 +55,12 @@ func testInjector(dir string, out io.Writer) *Injector {
 	return in
 }
 
-func plantedImage(t *testing.T) string {
+// plantedImage is the image of the fault that most tests plant.
+func plantedImage(t *testing.T) string { return imageOf(t, checkoutDiscount) }
+
+func imageOf(t *testing.T, f Fault) string {
 	t.Helper()
-	_, tag, err := checkoutDiscount.commitAndTag("1d8d000")
+	_, tag, err := f.commitAndTag("1d8d000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +93,12 @@ func (l *lab) change(edit func(c *fakeCluster)) {
 
 func (l *lab) plant() {
 	l.t.Helper()
-	if err := l.in.Plant(l.t.Context(), checkoutDiscount.Name); err != nil {
+	l.plantFault(checkoutDiscount)
+}
+
+func (l *lab) plantFault(f Fault) {
+	l.t.Helper()
+	if err := l.in.Plant(l.t.Context(), f.Name); err != nil {
 		l.t.Fatalf("plant: %v", err)
 	}
 }
@@ -182,7 +196,7 @@ func TestPlantAndRevert(t *testing.T) {
 		IncidentID: records[0].IncidentID, Fault: "checkout-discount", Service: "checkout", Cause: truth.BadRelease,
 		ChangeID: "CHG0030017", Team: "Checkout", Planted: ch.Started,
 	}
-	if records[0] != want {
+	if !reflect.DeepEqual(records[0], want) {
 		t.Errorf("true cause = %+v\nwant %+v", records[0], want)
 	}
 
@@ -214,13 +228,15 @@ func TestPlantAndRevert(t *testing.T) {
 // TestNothingNamesTheFault looks at everything that was sent to the cluster.
 func TestNothingNamesTheFault(t *testing.T) {
 	t.Parallel()
-	l := newLab(t)
-	l.plant()
-	l.revert()
-	for _, call := range l.cluster().Calls {
-		for _, word := range []string{"fault", "inject", "plant", "truth", "bad", "broken", "inc-", checkoutDiscount.Name} {
-			if strings.Contains(strings.ToLower(call), word) {
-				t.Errorf("%q is in: %s", word, call)
+	for _, f := range Faults() {
+		l := newLab(t)
+		l.plantFault(f)
+		l.revert()
+		for _, call := range l.cluster().Calls {
+			for _, word := range []string{"fault", "inject", "plant", "truth", "bad", "broken", "inc-", "harmless", "decoy", "innocent", "base64", f.Name} {
+				if strings.Contains(strings.ToLower(call), word) {
+					t.Errorf("%s: %q is in: %s", f.Name, word, call)
+				}
 			}
 		}
 	}
@@ -272,18 +288,20 @@ func TestPlantFails(t *testing.T) {
 		{"creating the ConfigMap never returns", func(c *fakeCluster) { c.Hang = "create" }, "no answer within"},
 		{"fakesnow never sees the record", func(c *fakeCluster) { c.ServedAfter = 1_000_000 }, "still answers as before"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			l := newLab(t)
-			l.in.limits.call, l.in.limits.follow = 2*time.Second, 2*time.Second
-			l.change(tt.edit)
-			wantError(t, l.in.Plant(t.Context(), "checkout-discount"), "everything was undone", tt.want)
-			l.wantClean(oldImage)
-			if len(l.records()) != 0 {
-				t.Error("a plant that failed left a true cause")
-			}
-		})
+	for _, f := range Faults() {
+		for _, tt := range tests {
+			t.Run(f.Name+", "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				l := newLab(t)
+				l.in.limits.call, l.in.limits.follow = 2*time.Second, 2*time.Second
+				l.change(tt.edit)
+				wantError(t, l.in.Plant(t.Context(), f.Name), "everything was undone", tt.want)
+				l.wantClean(oldImage)
+				if len(l.records()) != 0 {
+					t.Error("a plant that failed left a true cause")
+				}
+			})
+		}
 	}
 }
 
@@ -313,18 +331,20 @@ func TestInterrupted(t *testing.T) {
 // TestCrash kills the injector during each kubectl command in turn, before and
 // after the command does its work. A revert must always clean up.
 func TestCrash(t *testing.T) {
-	t.Run("before", func(t *testing.T) { testCrash(t, true) })
-	t.Run("after", func(t *testing.T) { testCrash(t, false) })
+	for _, f := range Faults() {
+		t.Run(f.Name+", before", func(t *testing.T) { testCrash(t, f, true) })
+		t.Run(f.Name+", after", func(t *testing.T) { testCrash(t, f, false) })
+	}
 }
 
-func testCrash(t *testing.T, before bool) {
+func testCrash(t *testing.T, f Fault, before bool) {
 	t.Parallel()
 	finished := false
 	for call := 1; !finished; call++ {
 		l := newLab(t)
 		l.change(func(c *fakeCluster) { c.KillAt, c.KillPre = call, before })
 		cmd := exec.CommandContext(t.Context(), os.Args[0])
-		cmd.Env = append(os.Environ(), "INJECT_TEST_PLANT="+l.dir)
+		cmd.Env = append(os.Environ(), "INJECT_TEST_PLANT="+l.dir, "INJECT_TEST_FAULT="+f.Name)
 		out, err := cmd.CombinedOutput()
 		finished = err == nil // there is no such call any more, so nobody was killed
 		if !finished && cmd.ProcessState.String() != "signal: killed" {

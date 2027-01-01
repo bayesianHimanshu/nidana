@@ -13,6 +13,8 @@ import (
 // what we tell the model, or a right answer would prove nothing.
 var giveaways = map[string][]string{
 	"checkout-discount": {"discount", "quantity", "two or more", "5%", "percent off", "price", "pricing", "total", "amount", "cents", "order", "charge", "bad release"},
+	"checkout-order-id": {"order", "base64", "encoding", "random", "shorter", "length", "character", "slash", "plus sign", "400", "bad request", "502",
+		"inventory", "stock", "reserv", "the wait", "settings", "sale", "bad release", "harmless", "decoy"},
 }
 
 // TestPromptDoesNotHint is here and not beside the prompt, because nothing else
@@ -29,7 +31,11 @@ func TestPromptDoesNotHint(t *testing.T) {
 		if len(words) == 0 {
 			t.Errorf("%s: add the words that would give it away", f.Name)
 		}
-		for _, word := range append(words, f.Name, f.Service, f.Summary, f.Description) {
+		words = append(words, f.Name, f.Service, f.Summary, f.Description)
+		for _, h := range f.Harmless {
+			words = append(words, h.Summary)
+		}
+		for _, word := range words {
 			if strings.Contains(told, strings.ToLower(word)) {
 				t.Errorf("%s: the prompt contains %q", f.Name, word)
 			}

@@ -107,9 +107,9 @@ func (in *Injector) recordExists(ctx context.Context) (bool, error) {
 	return len(strings.TrimSpace(string(out))) > 0, err
 }
 
-// createRecord creates the ConfigMap that makes fakesnow serve c.
-func (in *Injector) createRecord(ctx context.Context, c incident.Change) error {
-	list, err := json.MarshalIndent([]incident.Change{c}, "", "  ")
+// createRecords creates the ConfigMap that makes fakesnow serve these changes.
+func (in *Injector) createRecords(ctx context.Context, changes []incident.Change) error {
+	list, err := json.MarshalIndent(changes, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -125,9 +125,9 @@ func (in *Injector) createRecord(ctx context.Context, c incident.Change) error {
 	return in.kubectl.change(ctx, in.limits.call, manifest, "-n", snowNamespace, "create", "-f", "-")
 }
 
-// deleteRecord deletes the ConfigMap. If it is not there, or its namespace is
+// deleteRecords deletes the ConfigMap, and so all changes in it. If it is not there, or its namespace is
 // not, that is fine.
-func (in *Injector) deleteRecord(ctx context.Context) error {
+func (in *Injector) deleteRecords(ctx context.Context) error {
 	err := in.kubectl.change(ctx, in.limits.call, nil, "-n", snowNamespace, "delete", "configmap", configMapName, "--ignore-not-found")
 	// In case kubectl does not count a missing namespace as "not found" here.
 	if err != nil && strings.Contains(err.Error(), "(NotFound)") {
@@ -177,7 +177,9 @@ func (in *Injector) serves(ctx context.Context, number, commit string) (bool, er
 }
 
 // waitForRecord waits until fakesnow serves the change, or, if want is false,
-// until it does not. It keeps trying if fakesnow does not answer, up to the limit.
+// until it does not. The others in the ConfigMap need no check of their own:
+// Kubernetes replaces the whole file at once, and fakesnow takes all of it or none.
+// It keeps trying if fakesnow does not answer, up to the limit.
 func (in *Injector) waitForRecord(ctx context.Context, number, commit string, want bool) error {
 	limited, cancel := context.WithTimeout(ctx, in.limits.follow)
 	defer cancel()

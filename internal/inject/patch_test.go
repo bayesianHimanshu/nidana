@@ -52,6 +52,33 @@ func run(t *testing.T, dir, program string, args ...string) string {
 	return string(out)
 }
 
+// TestOrderIDs sends orders through the patched checkout, and an ID with each of the
+// two bad characters to the real inventory. The tests in testdata run in a copy, as a
+// part of the two programs.
+func TestOrderIDs(t *testing.T) {
+	repo := newRepoCopy(t)
+	patch, err := filepath.Abs("checkout-order-id.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, repo.dir, "git", "apply", patch)
+	for _, service := range []string{"checkout", "inventory"} {
+		raw, err := os.ReadFile("testdata/" + service + "_order_id_test.go.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo.dir, "shop", service, "order_id_test.go"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := run(t, repo.dir, "go", "test", "-v", "-run", "^(TestShare|TestRefused)$", "./shop/checkout", "./shop/inventory")
+	for _, name := range []string{"TestShare", "TestRefused"} {
+		if !strings.Contains(out, "--- PASS: "+name) {
+			t.Errorf("%s did not run:\n%s", name, out)
+		}
+	}
+}
+
 // TestPatchesFit applies each patch to the current code and builds the service.
 // If this fails, the code around the patch has changed, and the patch must follow.
 func TestPatchesFit(t *testing.T) {

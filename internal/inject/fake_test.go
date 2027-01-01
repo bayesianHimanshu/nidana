@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	if dir := os.Getenv("INJECT_TEST_PLANT"); dir != "" {
-		if err := testInjector(dir, os.Stdout).Plant(context.Background(), checkoutDiscount.Name); err != nil {
+		if err := testInjector(dir, os.Stdout).Plant(context.Background(), os.Getenv("INJECT_TEST_FAULT")); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

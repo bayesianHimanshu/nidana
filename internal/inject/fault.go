@@ -2,7 +2,9 @@ package inject
 
 import (
 	"fmt"
+	"time"
 
+	"github.com/bayesianHimanshu/nidana/internal/incident"
 	"github.com/bayesianHimanshu/nidana/internal/truth"
 )
 
@@ -17,12 +19,23 @@ type Fault struct {
 	Team    string // the team that should act, by its name in fakesnow
 	Summary string // what the change record says: honest, but no more than a real one would
 
+	// Harmless are changes of the same service that we only make up, to see if they
+	// mislead the agent. They must be in the order of their times.
+	Harmless []harmlessChange
+
 	patch []byte
+}
+
+// harmlessChange is a change record for which nothing changes in the cluster.
+type harmlessChange struct {
+	After   time.Duration // from the release on; negative if it came before
+	Kind    incident.ChangeKind
+	Summary string
 }
 
 // Faults returns every fault we can plant.
 func Faults() []Fault {
-	return []Fault{checkoutDiscount}
+	return []Fault{checkoutDiscount, checkoutOrderID}
 }
 
 // Find returns the fault with this name.

@@ -23,7 +23,10 @@ type Record struct {
 	Cause      CauseKind `json:"cause"`
 	ChangeID   string    `json:"change_id"` // the change that did it, such as CHG0030017
 	Team       string    `json:"team"`      // the team that should act
-	Planted    time.Time `json:"planted"`
+	// Harmless has the numbers of changes that we made up around it, in which
+	// nothing really changed. Most faults have none, and old files neither.
+	Harmless []string  `json:"harmless,omitempty"`
+	Planted  time.Time `json:"planted"`
 	// Reverted is when the injector knew that the fault was gone. It is zero,
 	// and left out of the JSON, while the fault is planted.
 	Reverted time.Time `json:"reverted,omitzero"`

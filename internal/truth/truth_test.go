@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -28,11 +29,11 @@ func TestSaveAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "reverted") {
-		t.Errorf("a planted fault has a time for reverted:\n%s", raw)
+	if strings.Contains(string(raw), "reverted") || strings.Contains(string(raw), "harmless") {
+		t.Errorf("a planted fault has a time for reverted, or harmless changes:\n%s", raw)
 	}
 
-	want.Reverted = want.Planted.Add(time.Hour)
+	want.Reverted, want.Harmless = want.Planted.Add(time.Hour), []string{"CHG0030016", "CHG0030018"}
 	if err := Save(dir, want); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Load = %+v, want %+v", got, want)
 	}
 

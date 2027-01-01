@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bayesianHimanshu/nidana/internal/incident"
 	"github.com/bayesianHimanshu/nidana/internal/truth"
 )
 
@@ -43,6 +42,9 @@ func (in *Injector) Plant(ctx context.Context, name string) error {
 		return fmt.Errorf("planting failed, and everything was undone: %w", err)
 	}
 	in.say("Planted. Incident %s, change %s.", a.Truth.IncidentID, a.Truth.ChangeID)
+	if len(a.Truth.Harmless) > 0 {
+		in.say("Harmless changes around it: %s. The agent sees each one from its own time on.", strings.Join(a.Truth.Harmless, ", "))
+	}
 	in.say("The true cause is in %s. To end it: %s", in.dir, in.revertCommand())
 	return nil
 }
@@ -82,10 +84,11 @@ func (in *Injector) prepare(ctx context.Context, f Fault) (*active, error) {
 		return nil, err
 	}
 
-	number, err := in.nextChange(ctx)
+	highest, err := in.highestChange(ctx)
 	if err != nil {
 		return nil, err
 	}
+	number, harmless := f.changeNumbers(highest)
 	return &active{
 		Truth: truth.Record{
 			IncidentID: "inc-" + in.now().UTC().Format("20060102T150405Z") + "-" + f.Service,
@@ -94,6 +97,7 @@ func (in *Injector) prepare(ctx context.Context, f Fault) (*active, error) {
 			Cause:      f.Cause,
 			ChangeID:   number,
 			Team:       f.Team,
+			Harmless:   harmless,
 		},
 		Commit:     commit,
 		Kubeconfig: in.kubectl.kubeconfig,
@@ -102,52 +106,52 @@ func (in *Injector) prepare(ctx context.Context, f Fault) (*active, error) {
 	}, nil
 }
 
-// nextChange checks that fakesnow can take a change record, and returns the next
-// free number.
-func (in *Injector) nextChange(ctx context.Context) (string, error) {
+// highestChange checks that fakesnow can take change records, and returns the highest
+// number that it has used.
+func (in *Injector) highestChange(ctx context.Context) (int, error) {
 	d, err := in.getDeployment(ctx, snowNamespace, snowService)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if d == nil {
-		return "", errors.New("the cluster has no fakesnow; run make deploy")
+		return 0, errors.New("the cluster has no fakesnow; run make deploy")
 	}
 	mounted := false
 	for _, v := range d.Spec.Template.Spec.Volumes {
 		mounted = mounted || v.ConfigMap.Name == configMapName
 	}
 	if !mounted {
-		return "", errors.New("the fakesnow in the cluster is too old to take a change record; run make images load deploy")
+		return 0, errors.New("the fakesnow in the cluster is too old to take a change record; run make images load deploy")
 	}
 	exists, err := in.recordExists(ctx)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if exists {
-		return "", fmt.Errorf("fakesnow has extra changes that this injector does not know, perhaps from another machine; "+
+		return 0, fmt.Errorf("fakesnow has extra changes that this injector does not know, perhaps from another machine; "+
 			"if nobody needs them, run: kubectl --kubeconfig %s -n %s delete configmap %s",
 			quote(in.kubectl.kubeconfig), snowNamespace, configMapName)
 	}
 
 	changes, err := in.servedChanges(ctx)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	highest := 0
 	for _, c := range changes {
 		n, err := strconv.Atoi(strings.TrimPrefix(c.Number, "CHG"))
 		if err != nil {
-			return "", fmt.Errorf("fakesnow has a change with the number %q", c.Number)
+			return 0, fmt.Errorf("fakesnow has a change with the number %q", c.Number)
 		}
 		highest = max(highest, n)
 	}
 	if highest == 0 {
-		return "", errors.New("fakesnow has no changes")
+		return 0, errors.New("fakesnow has no changes")
 	}
-	return fmt.Sprintf("CHG%07d", highest+1), nil
+	return highest, nil
 }
 
-// release puts the new image in place and publishes the change record. The true
+// release puts the new image in place and publishes the change records. The true
 // cause comes last, so it only exists for a fault that is fully planted.
 func (in *Injector) release(ctx context.Context, f Fault, a *active) error {
 	if err := interrupted(ctx); err != nil {
@@ -163,20 +167,11 @@ func (in *Injector) release(ctx context.Context, f Fault, a *active) error {
 	}
 	finished := in.now().UTC().Truncate(time.Second)
 
-	in.say("Publishing change %s. fakesnow can take a minute or two to see it.", a.Truth.ChangeID)
+	in.say("Publishing %s. fakesnow can take a minute or two to follow.", a.changeNames())
 	if err := interrupted(ctx); err != nil {
 		return err
 	}
-	err := in.createRecord(ctx, incident.Change{
-		ID:        a.Truth.ChangeID,
-		ServiceID: f.Service,
-		Kind:      incident.ChangeRelease,
-		Started:   started,
-		Finished:  finished,
-		Commit:    a.Commit,
-		Summary:   f.Summary,
-	})
-	if err != nil {
+	if err := in.createRecords(ctx, f.changes(a, started, finished)); err != nil {
 		return err
 	}
 	if err := in.waitForRecord(ctx, a.Truth.ChangeID, a.Commit, true); err != nil {

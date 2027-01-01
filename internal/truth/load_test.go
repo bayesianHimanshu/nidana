@@ -3,6 +3,7 @@ package truth
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func TestLoadAll(t *testing.T) {
 		}
 	}
 	got, err := LoadAll(dir)
-	if err != nil || len(got) != 2 || got[0] != good || got[1] != second {
+	if err != nil || len(got) != 2 || !reflect.DeepEqual(got, []Record{good, second}) {
 		t.Errorf("records = %+v (%v), want both in order", got, err)
 	}
 
