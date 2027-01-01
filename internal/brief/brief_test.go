@@ -17,7 +17,7 @@ func testRun() evidence.Run {
 		Service:    "checkout",
 		Since:      until.Add(-24 * time.Hour),
 		Until:      until,
-		Collectors: []string{"changes", "owners", "metrics"},
+		Collectors: []string{"changes", "owners", "metrics", "logs"},
 	}
 }
 
@@ -85,6 +85,9 @@ Numbers: the last 5m, then usual (lowest to highest) from up to 287 earlier valu
   Database
     Prometheus has no database numbers in this window
 
+Logs
+  the collector said nothing about them
+
 Changes, newest first
   [E2] CHG2  config   started 2026-12-24 15:30:00 UTC, STILL IN PROGRESS
   [E1] CHG1  config   2026-12-24 13:30:00 to 2026-12-24 14:30:00 UTC
@@ -128,6 +131,12 @@ func TestWriteCases(t *testing.T) {
 			wantNot: []string{"no owner set"},
 		},
 		{
+			name:    "logs failed",
+			edit:    gap("logs", "it is down"),
+			want:    []string{"Logs\n  could not check the logs, because: it is down"},
+			wantNot: []string{"Gaps", "said nothing"},
+		},
+		{
 			name:    "only owners asked",
 			edit:    func(r *evidence.Run) { r.Collectors = []string{"owners"} },
 			want:    []string{"changes: not checked", "no owner set"},
@@ -140,8 +149,8 @@ func TestWriteCases(t *testing.T) {
 		},
 		{
 			name: "gap from a collector without a section",
-			edit: gap("logs", "it is down"),
-			want: []string{"Gaps\n  could not check logs, because: it is down"},
+			edit: gap("rumours", "it is down"),
+			want: []string{"Gaps\n  could not check rumours, because: it is down"},
 		},
 		{
 			name:    "metrics failed",
