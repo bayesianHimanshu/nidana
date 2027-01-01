@@ -150,6 +150,12 @@ func TestOnsetText(t *testing.T) {
 		{"the day before", &incident.Onset{Between: span(100*time.Minute, 90*time.Minute), Before: before}, noon.Add(12 * time.Hour),
 			"; left its earlier range (0% to 4%) between 2026-12-24 10:20 and 2026-12-24 10:30 UTC"},
 		{"earlier", &incident.Onset{Unknown: incident.OnsetEarlier}, noon, "; start not known: it began before the part we looked at closely"},
+		{"earlier, with the range", &incident.Onset{Unknown: incident.OnsetEarlier, Before: before, BeforeValues: 200}, noon,
+			"; start not known: it began before the part we looked at closely; before the change: 0% to 4%, from 200 values"},
+		{"few, with the range", &incident.Onset{Unknown: incident.OnsetTooFew, Before: &incident.Spread{}, BeforeValues: 3}, noon,
+			"; start not known: too few values before it; before the change: 0%, from 3 values"},
+		{"only one", &incident.Onset{Unknown: incident.OnsetTooFew, Before: before, BeforeValues: 1}, noon,
+			"; start not known: too few values before it; before the change: 0% to 4%, from 1 value"},
 		{"gap", &incident.Onset{Unknown: incident.OnsetGap}, noon, "; start not known: values are missing around it"},
 		{"few", &incident.Onset{Unknown: incident.OnsetTooFew}, noon, "; start not known: too few values before it"},
 		{"recent", &incident.Onset{Unknown: incident.OnsetTooRecent}, noon, "; start not known: too recent to tell from one odd minute"},
@@ -163,7 +169,11 @@ func TestOnsetText(t *testing.T) {
 		}
 		var b strings.Builder
 		writeNumbers(&b, "Title", []incident.Evidence{e}, 287, "")
-		if want := "  50%  usual 1% (0% to 50%)" + tt.want + "\n"; !strings.HasSuffix(b.String(), want) {
+		mixed := ""
+		if e.Fact.Metric.UsualIsMixed() {
+			mixed = ", which includes values from after the change"
+		}
+		if want := "  50%  usual 1% (0% to 50%)" + mixed + tt.want + "\n"; !strings.HasSuffix(b.String(), want) {
 			t.Errorf("%s: the line is %q, want it to end in %q", tt.name, b.String(), want)
 		}
 	}

@@ -123,6 +123,14 @@ func describe(e incident.Evidence) (map[string]any, error) {
 		f["unit"] = m.Unit
 		f["now"] = m.Now
 		f["usual"] = m.Usual
+		if m.UsualIsMixed() {
+			f["usual_problem"] = "includes_values_after_change"
+			// A change that began long ago can have many good values before it. An
+			// old run does not say which, so there the mixed numbers are all we have.
+			if m.Onset.Unknown != incident.OnsetEarlier || m.Onset.Before != nil {
+				f["usual"] = nil
+			}
+		}
 		f["earlier_values"] = m.Earlier
 		if m.Missing != incident.NotMissing {
 			f["missing"] = m.Missing

@@ -281,6 +281,21 @@ func TestFirstCounted(t *testing.T) {
 	}
 }
 
+// There were a few failures from about 2 hours ago on, and far more since 30 minutes.
+// The first one of all says nothing about when the number left its range, and next
+// to an onset it would look as if it did.
+func TestFirstCountedOfSomethingOlder(t *testing.T) {
+	f := newFake(t, "checkout")
+	s := shop{perMinute: steady, stopped: never, hours: 25, share: func(ago float64) float64 {
+		return during(124.8, 115, 0, 0.02)(ago) + jump(115, 0, 0.01)(ago) + jump(30.3, 0, 0.4)(ago)
+	}}
+	f.minute, f.collected = s.answers(0.1), collectedFrom(s, 0.1)
+	m := one(t, mustCollect(t, f), incident.MetricErrorShare)
+	if m.Onset == nil || m.Onset.Before == nil || m.Onset.Before.Highest == 0 || m.FirstCounted != nil {
+		t.Errorf("onset = %+v, first counted = %v; want a range that is not only 0, and nothing counted first", m.Onset, m.FirstCounted)
+	}
+}
+
 // Only a number that was always 0 is worth more queries.
 func TestFirstCountedIsNotAskedFor(t *testing.T) {
 	for name, share := range map[string]func(float64) float64{

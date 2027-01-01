@@ -231,6 +231,65 @@ func TestOnset(t *testing.T) {
 	}
 }
 
+// If a number clearly changed but nobody knows when, the range before the change is
+// still there, with how many values it comes from.
+func TestRangeBeforeWithoutATime(t *testing.T) {
+	zero := jump(0, 0, 0)
+	for _, tt := range []struct {
+		name    string
+		window  time.Duration
+		shop    shop
+		metric  string
+		unknown incident.UnknownOnset // empty: a time, or no onset at all
+		values  int                   // before the change; 0 if there is no range
+		lowest  float64               // about
+		highest float64
+	}{
+		{"most of usual is the fault", time.Hour, shop{share: jump(41, 0, 0.5)}, incident.MetricErrorShare, incident.OnsetTooFew, 3, 0, 0},
+		{"a little of it is", time.Hour, shop{share: jump(12, 0, 0.5)}, incident.MetricErrorShare, "", 0, 0, 0},
+		{"healthy", time.Hour, shop{share: jump(0, 0.02, 0.02)}, incident.MetricErrorShare, "", 0, 0, 0},
+		{"it dropped", time.Hour, shop{share: zero, perMinute: jump(41, 26, 5)}, incident.MetricRequests, incident.OnsetTooFew, 3, 26.0 / 60, 26.0 / 60},
+		{"repaired", time.Hour, shop{share: jump(41, 0.5, 0)}, incident.MetricErrorShare, incident.OnsetTooFew, 3, 0.5, 0.5},
+		// The first value is 58 minutes ago, and none of the 3 before the change is a
+		// multiple of 5 minutes ago. They still are one value, and not none.
+		{"a window of 63 minutes", 63 * time.Minute, shop{share: jump(56, 0, 0.5)}, incident.MetricErrorShare, incident.OnsetTooFew, 1, 0, 0},
+		{"long ago", 6 * time.Hour, shop{share: jump(180.5, 0, 0.5)}, incident.MetricErrorShare, incident.OnsetEarlier, 35, 0, 0},
+		{"gap", 2 * time.Hour, shop{share: jump(25, 0, 0.5), stopped: func(ago float64) bool { return ago < 30 && ago > 20 }},
+			incident.MetricErrorShare, incident.OnsetGap, 18, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.shop.perMinute == nil {
+				tt.shop.perMinute = steady
+			}
+			if tt.shop.stopped == nil {
+				tt.shop.stopped = never
+			}
+			tt.shop.hours = 25
+			f := newFake(t, "checkout")
+			f.window, f.minute = tt.window, tt.shop.answers(0.1)
+			m := one(t, mustCollect(t, f), tt.metric)
+			o := m.Onset
+			if tt.unknown == "" {
+				if o != nil && (o.Unknown != "" || o.BeforeValues != 0) {
+					t.Errorf("got %+v, want a time or nothing", *o)
+				}
+				return
+			}
+			if o == nil || o.Unknown != tt.unknown || o.Before == nil {
+				t.Fatalf("got %+v, want %q and a range", o, tt.unknown)
+			}
+			near := func(a, b float64) bool { return math.Abs(a-b) < 0.001 }
+			if o.BeforeValues != tt.values || !near(o.Before.Lowest, tt.lowest) || !near(o.Before.Highest, tt.highest) {
+				t.Errorf("got %+v from %d values, want %v to %v from %d", *o.Before, o.BeforeValues, tt.lowest, tt.highest, tt.values)
+			}
+			// What the reason says is true: some usual values are from after it.
+			if m.UsualIsMixed() && m.Earlier <= o.BeforeValues {
+				t.Errorf("%d earlier values and %d before the change, so none is from after it", m.Earlier, o.BeforeValues)
+			}
+		})
+	}
+}
+
 // Without noise, the true start must always lie between the two times, wherever it
 // is, and however slowly the number rises.
 func TestOnsetIsAlwaysBetween(t *testing.T) {

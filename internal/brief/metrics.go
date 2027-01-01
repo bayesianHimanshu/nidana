@@ -212,6 +212,9 @@ func usualText(m *incident.Metric, most int) string {
 	if m.Earlier != most {
 		text += fmt.Sprintf(", from %d values", m.Earlier)
 	}
+	if m.UsualIsMixed() {
+		text += ", which includes values from after the change"
+	}
 	return text
 }
 
@@ -222,15 +225,26 @@ func onsetText(f incident.Fact) string {
 	if o == nil {
 		return ""
 	}
-	if o.Between == nil {
-		return "; start not known: " + unknownText(o.Unknown)
-	}
 	unit := f.Metric.Unit
-	before := valueText(o.Before.Lowest, unit)
-	if o.Before.Highest != o.Before.Lowest {
-		before += " to " + valueText(o.Before.Highest, unit)
+	if o.Between != nil {
+		return fmt.Sprintf("; left its earlier range (%s) between %s", spreadText(*o.Before, unit), spanText(*o.Between, f.Time))
 	}
-	return fmt.Sprintf("; left its earlier range (%s) between %s", before, spanText(*o.Between, f.Time))
+	text := "; start not known: " + unknownText(o.Unknown)
+	if o.Before != nil {
+		values := "values"
+		if o.BeforeValues == 1 {
+			values = "value"
+		}
+		text += fmt.Sprintf("; before the change: %s, from %d %s", spreadText(*o.Before, unit), o.BeforeValues, values)
+	}
+	return text
+}
+
+func spreadText(s incident.Spread, unit string) string {
+	if s.Highest == s.Lowest {
+		return valueText(s.Lowest, unit)
+	}
+	return valueText(s.Lowest, unit) + " to " + valueText(s.Highest, unit)
 }
 
 // firstText writes when the first event was counted, with seconds: the two times

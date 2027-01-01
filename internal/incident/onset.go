@@ -17,8 +17,14 @@ type Onset struct {
 	Unknown UnknownOnset `json:"unknown"`
 	// Before is the range the number left: every value before the start was in
 	// it. It can be narrower than Metric.Usual, which also has the values since
-	// the start. It is set if Between is.
+	// the start.
+	//
+	// It is set if Between is. It can also be set if the number clearly changed
+	// but nobody knows when. Runs saved before step 15 do not have it then.
 	Before *Spread `json:"before"`
+	// BeforeValues is how many values Before comes from, if Between is null. Only
+	// those 5 minutes apart count, because the others overlap with them.
+	BeforeValues int `json:"before_values,omitempty"`
 }
 
 // Span is a time that is known to lie between two others.
@@ -54,6 +60,17 @@ var onsetMetrics = []string{
 	MetricRequests, MetricErrorShare, MetricFailedCalls, MetricCallsReceived, MetricFailedTransactions,
 }
 
+// UsualIsMixed reports whether Usual has values from before and after a clear
+// change, and nobody knows when that was. Then a number can be inside its usual
+// range only because of the change itself. It does not say which side is the good
+// one: a repair is a change too.
+//
+// If the time of the change is known, or hidden by a gap, this is false, although
+// Usual can have values from after it then too.
+func (m *Metric) UsualIsMixed() bool {
+	return m.Usual != nil && m.Onset != nil && (m.Onset.Unknown == OnsetTooFew || m.Onset.Unknown == OnsetEarlier)
+}
+
 // HasOnset reports whether we work out when this number left its range.
 func HasOnset(metric string) bool { return slices.Contains(onsetMetrics, metric) }
 
@@ -82,7 +99,7 @@ func (m *Metric) checkOnset(name string, at time.Time) error {
 	if o == nil {
 		return nil
 	}
-	if (o.Between == nil) != (o.Unknown != OnsetKnown) || (o.Between == nil) != (o.Before == nil) {
+	if (o.Between == nil) != (o.Unknown != OnsetKnown) || (o.Between != nil && o.Before == nil) {
 		return fmt.Errorf("an onset must have either its times and the range before, or a reason why not, but the reason is %q", o.Unknown)
 	}
 	switch o.Unknown {
@@ -90,17 +107,47 @@ func (m *Metric) checkOnset(name string, at time.Time) error {
 	default:
 		return fmt.Errorf("unknown reason %q for an onset", o.Unknown)
 	}
-	if o.Between == nil {
-		return nil
+	if o.Between != nil {
+		if err := o.Between.check(at); err != nil {
+			return fmt.Errorf("its onset: %w", err)
+		}
 	}
-	if err := o.Between.check(at); err != nil {
-		return fmt.Errorf("its onset: %w", err)
+	if err := o.checkBeforeValues(); err != nil {
+		return err
+	}
+	if o.Before == nil {
+		return nil
 	}
 	if o.Before.Lowest < 0 || o.Before.Highest < o.Before.Lowest {
 		return errors.New("the range before its onset is below zero or the wrong way round")
 	}
 	if now := m.Now.From; now >= o.Before.Lowest && now <= o.Before.Highest {
 		return errors.New("it has an onset, but is in the range from before it now")
+	}
+	return nil
+}
+
+// checkBeforeValues returns an error if the number of values before the change does
+// not fit the rest.
+func (o *Onset) checkBeforeValues() error {
+	n := o.BeforeValues
+	if (n != 0) != (o.Between == nil && o.Before != nil) {
+		return fmt.Errorf("%d values before its onset; only a range without a time needs them", n)
+	}
+	if n == 0 {
+		return nil
+	}
+	switch o.Unknown {
+	case OnsetTooFew:
+		if n < 0 || n >= MinEarlier {
+			return fmt.Errorf("%d values before its onset are not too few", n)
+		}
+	case OnsetEarlier, OnsetGap:
+		if n < MinEarlier {
+			return fmt.Errorf("%d values before its onset are too few", n)
+		}
+	default:
+		return fmt.Errorf("a range before its onset, but the reason %q does not mean a clear change", o.Unknown)
 	}
 	return nil
 }
