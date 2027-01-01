@@ -139,10 +139,48 @@ func describe(e incident.Evidence) (map[string]any, error) {
 		if m.FirstCounted != nil {
 			f["first_counted"] = m.FirstCounted
 		}
+	case incident.FactLog:
+		describeLog(e.Fact, f)
 	default:
 		return nil, fmt.Errorf("unknown kind of fact %q", e.Fact.Kind)
 	}
 	return f, nil
+}
+
+// describeLog adds what the model may know about a log to f.
+func describeLog(fact incident.Fact, f map[string]any) {
+	l := fact.Log
+	f["log"] = fact.Value
+	if fact.Value == incident.LogNoPod {
+		f["looked_at"] = fact.Time
+		return
+	}
+	f["pod"] = fact.Subject
+	f["previous_container"] = l.Previous
+	switch fact.Value {
+	case incident.LogNotRead:
+		f["looked_at"] = fact.Time
+		f["reason"] = l.NotRead
+		if l.Waiting != "" {
+			f["waiting"] = l.Waiting
+		}
+	case incident.LogRead:
+		f["covers"] = l.Covers
+		f["lines"] = l.Lines
+		if l.LeftOut != nil {
+			f["left_out"] = l.LeftOut
+		}
+	case incident.LogMessage:
+		f["covers"] = l.Covers
+		f["level"] = l.Message.Level
+		f["text"] = l.Message.Text
+		if l.Message.Error != "" {
+			f["error"] = l.Message.Error
+		}
+		f["count"] = l.Message.Count
+		f["first"] = fact.Time
+		f["last"] = fact.End
+	}
 }
 
 // fromRecord returns the two fields of a change's own record that the fact does
