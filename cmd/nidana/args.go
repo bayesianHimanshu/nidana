@@ -23,6 +23,7 @@ var defaultCollectors = []string{
 	"changes=http://127.0.0.1:8081",
 	"owners=http://127.0.0.1:8082",
 	"metrics=http://127.0.0.1:8083",
+	"logs=http://127.0.0.1:8084",
 }
 
 // options is what the command line asks for.

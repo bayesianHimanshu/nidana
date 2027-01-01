@@ -1,0 +1,86 @@
+# The account that the program uses to ask Kubernetes. By itself it may do nothing.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: collector-logs
+# Only pods that ask for a token get one.
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector-logs
+  labels:
+    app.kubernetes.io/name: collector-logs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector-logs
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector-logs
+    spec:
+      # The only one of our programs that talks to Kubernetes. What its account may do
+      # is in shop/deploy/logs-access.yaml.
+      serviceAccountName: collector-logs
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector-logs
+          image: ghcr.io/bayesianhimanshu/nidana/collector-logs:GIT_COMMIT
+          # "make load" copies the image to the nodes; there is no registry.
+          imagePullPolicy: Never
+          args:
+            - -addr=:8084
+            - -namespace=shop
+            - -kube-url=https://kubernetes.default.svc
+            # Kubernetes puts these files here, and replaces the token regularly.
+            - -token-file=/var/run/secrets/kubernetes.io/serviceaccount/token
+            - -ca-file=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          ports:
+            - name: http
+              containerPort: 8084
+          # /healthz does not ask Kubernetes. So if we may not read logs, this keeps
+          # running and can say so.
+          # Not ready: the Service sends no traffic to the pod.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          # Not alive, three times in a row: the container is restarted.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: collector-logs
+  labels:
+    app.kubernetes.io/name: collector-logs
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: collector-logs
+  ports:
+    - name: http
+      port: 8084
+      targetPort: http

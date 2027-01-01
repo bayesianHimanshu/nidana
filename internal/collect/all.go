@@ -44,16 +44,19 @@ func All(ctx context.Context, clients []*Client, req Request) (Result, error) {
 	wg.Wait()
 
 	var result Result
-	var unknown int // collectors that say the service does not exist
+	var known, unknown int // collectors that say the service exists, or does not
 	for _, o := range outcomes {
 		switch {
 		case o.err == nil:
 			result.Answered++
+			if !onlyNoPod(o.evidence) {
+				known++
+			}
 		case errors.Is(o.err, ErrUnknownService):
 			unknown++
 		}
 	}
-	serviceUnknown := unknown > 0 && result.Answered == 0
+	serviceUnknown := unknown > 0 && known == 0
 
 	for i, o := range outcomes {
 		switch {
@@ -69,6 +72,12 @@ func All(ctx context.Context, clients []*Client, req Request) (Result, error) {
 		return result, ErrUnknownService
 	}
 	return result, nil
+}
+
+// onlyNoPod reports whether all that a collector found is that there is no pod. That
+// looks the same for a service that does not exist, so it is no sign that one does.
+func onlyNoPod(evidence []incident.Evidence) bool {
+	return len(evidence) == 1 && evidence[0].Fact.Kind == incident.FactLog && evidence[0].Fact.Value == incident.LogNoPod
 }
 
 func (r *Result) addGap(c *Client, reason string) {

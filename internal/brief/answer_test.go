@@ -30,7 +30,7 @@ func TestWriteAnswer(t *testing.T) {
 	})
 	want := `Service: checkout
 Window:  2026-12-23 16:30:00 to 2026-12-24 16:30:00 UTC (24h)
-Asked:   changes, owners, metrics
+Asked:   changes, owners, metrics, logs
 
 Outcome: likely cause found (the model's confidence: medium)
 Suspected change: [E1] CHG7, config, started 2026-12-24 15:30:00 UTC

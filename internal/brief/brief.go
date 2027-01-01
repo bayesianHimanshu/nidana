@@ -17,6 +17,7 @@ const (
 	changesCollector = "changes"
 	ownersCollector  = "owners"
 	metricsCollector = "metrics"
+	logsCollector    = "logs"
 )
 
 // Write prints the brief for run to w. savedTo is the folder the run was
@@ -39,10 +40,11 @@ func Write(w io.Writer, run evidence.Run, items []incident.Evidence, savedTo str
 	} else {
 		writeOwner(&b, run, items)
 		writeMetrics(&b, run, items)
+		writeLogs(&b, run, items)
 		writeChanges(&b, run, items)
 		// The sections above already show their own collector's gap.
 		writeGaps(&b, slices.DeleteFunc(slices.Clone(run.Gaps), func(g incident.Gap) bool {
-			return g.Collector == changesCollector || g.Collector == ownersCollector || g.Collector == metricsCollector
+			return slices.Contains([]string{changesCollector, ownersCollector, metricsCollector, logsCollector}, g.Collector)
 		}))
 		b.WriteString("\nCause: not worked out yet. This brief only lists what was found.\n")
 	}

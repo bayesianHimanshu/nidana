@@ -56,7 +56,7 @@ func checkItem(e incident.Evidence, service string) error {
 		return fmt.Errorf("it is about service %q, not %q", e.Fact.ServiceID, service)
 	}
 	switch e.Fact.Kind {
-	case incident.FactChange, incident.FactOwner, incident.FactState, incident.FactMetric:
+	case incident.FactChange, incident.FactOwner, incident.FactState, incident.FactMetric, incident.FactLog:
 		return e.Fact.Check()
 	}
 	return fmt.Errorf("unknown kind of fact %q", e.Fact.Kind)

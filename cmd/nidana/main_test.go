@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,7 +199,11 @@ func TestParseArgs(t *testing.T) {
 	if r.Service != "checkout" || !r.Until.Equal(fixedNow) || !r.Since.Equal(fixedNow.Add(-24*time.Hour)) || got.out != "runs" {
 		t.Errorf("defaults = %+v, want checkout, the last 24h and runs", got)
 	}
-	if len(got.clients) != 3 || got.clients[0].Name() != "changes" || got.clients[1].Name() != "owners" || got.clients[2].Name() != "metrics" {
+	var names []string
+	for _, c := range got.clients {
+		names = append(names, c.Name())
+	}
+	if !slices.Equal(names, []string{"changes", "owners", "metrics", "logs"}) {
 		t.Errorf("default collectors are wrong: %+v", got.clients)
 	}
 

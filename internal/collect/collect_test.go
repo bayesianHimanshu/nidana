@@ -140,6 +140,7 @@ func TestAllOrderIsStable(t *testing.T) {
 }
 
 func TestAllOutcomes(t *testing.T) {
+	const noPod = `{"kind": "log", "service_id": "checkout", "value": "no pod", "time": "2026-12-24T00:00:01Z", "log": {}}`
 	failing := func(name string) http.HandlerFunc {
 		return reply(502, fmt.Sprintf(`{"collector": %q, "error": "ServiceNow is down"}`, name))
 	}
@@ -164,6 +165,9 @@ func TestAllOutcomes(t *testing.T) {
 		{"both say unknown", unknown("a"), unknown("b"), nil, 0, nil, ErrUnknownService},
 		{"one says unknown, one fails", unknown("a"), failing("b"), nil, 0, []string{"b: ServiceNow is down"}, ErrUnknownService},
 		{"they disagree", unknown("a"), found("b", "b1"), []string{"b1"}, 1, []string{"a: another collector does"}, nil},
+		{"no pod is no sign of a service", evidence(noPod), unknown("b"), []string{""}, 1, nil, ErrUnknownService},
+		{"no pod, but another collector knows it", evidence(noPod), found("b", "b1"), []string{"", "b1"}, 2, nil, nil},
+		{"no pod, and nobody else can tell", evidence(noPod), failing("b"), []string{""}, 1, []string{"b: ServiceNow is down"}, nil},
 		{"they disagree, nothing found", unknown("a"), found("b"), nil, 1, []string{"a: another collector does"}, nil},
 	}
 	for _, tt := range tests {
@@ -287,7 +291,11 @@ func TestCollectReadsStateAndMetric(t *testing.T) {
 	metric := `{"kind": "metric", "service_id": "checkout", "subject": "p95_duration", "metric": {
 		"of": {"method": "POST", "route": "/orders"}, "unit": "seconds", "now": {"from": 10, "to": null}, "missing": "",
 		"usual": null, "earlier": 5, "requests": 20}}`
-	for _, fact := range []string{state, metric} {
+	message := `{"kind": "log", "service_id": "checkout", "subject": "checkout-1", "value": "message",
+		"time": "2026-12-23T23:30:00Z", "end": "2026-12-23T23:40:00Z", "log": {
+		"covers": {"from": "2026-12-23T23:00:00Z", "to": "2026-12-24T00:00:00Z", "start": "asked", "end": "asked"},
+		"message": {"level": "warn", "text": "not saved", "count": 2}}}`
+	for _, fact := range []string{state, metric, message} {
 		got, err := newClient(t, "a", safetyTimeout, evidence(fact)).Collect(t.Context(), testRequest)
 		if err != nil || len(got) != 1 {
 			t.Errorf("got %v, %v; want one piece of evidence for %s", got, err, fact)
@@ -295,11 +303,13 @@ func TestCollectReadsStateAndMetric(t *testing.T) {
 	}
 
 	bad := map[string]string{
-		"a contradiction":       strings.Replace(metric, `"missing": ""`, `"missing": "silent"`, 1),
-		"an unknown number":     strings.Replace(metric, "p95_duration", "luck", 1),
-		"no upper edge":         strings.Replace(metric, `, "to": null`, ``, 1),
-		"no metric":             `{"kind": "metric", "service_id": "checkout", "subject": "p95_duration"}`,
-		"an owner with a state": strings.Replace(state, `"kind": "state"`, `"kind": "owner"`, 1),
+		"a contradiction":              strings.Replace(metric, `"missing": ""`, `"missing": "silent"`, 1),
+		"an unknown number":            strings.Replace(metric, "p95_duration", "luck", 1),
+		"no upper edge":                strings.Replace(metric, `, "to": null`, ``, 1),
+		"no metric":                    `{"kind": "metric", "service_id": "checkout", "subject": "p95_duration"}`,
+		"a message without a count":    strings.Replace(message, `"count": 2`, `"count": 0`, 1),
+		"a message without its period": strings.Replace(message, `"covers"`, `"other"`, 1),
+		"an owner with a state":        strings.Replace(state, `"kind": "state"`, `"kind": "owner"`, 1),
 	}
 	for name, fact := range bad {
 		if _, err := newClient(t, "a", safetyTimeout, evidence(fact)).Collect(t.Context(), testRequest); err == nil {

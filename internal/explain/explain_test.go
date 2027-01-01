@@ -224,3 +224,37 @@ func TestSchema(t *testing.T) {
 	}
 	check("claim", claims.Items, Claim{})
 }
+
+// The model gets what each log covers, also with every message, and nothing else of
+// the log.
+func TestLogsInPrompt(t *testing.T) {
+	from, end := until.Add(-time.Hour), until
+	covers := &incident.Period{From: from, To: until, Start: incident.StartAsked, End: incident.EndAsked}
+	log := func(id, pod, value string, at time.Time, end *time.Time, l incident.Log) incident.Evidence {
+		return incident.Evidence{ID: id, Query: "the-query", Raw: json.RawMessage(`"the-raw"`),
+			Fact: incident.Fact{Kind: incident.FactLog, Subject: pod, Value: value, Time: at, End: end, Log: &l}}
+	}
+	p, err := NewPrompt(testRun(), []incident.Evidence{
+		log("E1", "catalog-1", incident.LogRead, from, &end, incident.Log{Covers: covers, Lines: &incident.LogLines{Warn: 3}, LeftOut: &incident.LogLines{Warn: 1}}),
+		log("E2", "catalog-1", incident.LogMessage, from, &end, incident.Log{Covers: covers, Message: &incident.LogGroup{Level: "warn", Text: "a", Error: "b", Count: 2}}),
+		log("E3", "catalog-2", incident.LogNotRead, until, nil, incident.Log{NotRead: incident.NotReadStartedLater}),
+		log("E4", "", incident.LogNoPod, until, nil, incident.Log{}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const period = `"covers":{"from":"2026-12-24T15:30:00Z","to":"2026-12-24T16:30:00Z","start":"asked","end":"asked"}`
+	for _, want := range []string{
+		`{` + period + `,"id":"E1","kind":"log","left_out":{"error":0,"warn":1,`,
+		`{"count":2,` + period + `,"error":"b","first":"2026-12-24T15:30:00Z","id":"E2","kind":"log","last":"2026-12-24T16:30:00Z","level":"warn","log":"message","pod":"catalog-1","previous_container":false,"text":"a"}`,
+		`{"id":"E3","kind":"log","log":"not read","looked_at":"2026-12-24T16:30:00Z","pod":"catalog-2","previous_container":false,"reason":"started_after_window"}`,
+		`{"id":"E4","kind":"log","log":"no pod","looked_at":"2026-12-24T16:30:00Z"}`,
+	} {
+		if !strings.Contains(p.User, want) {
+			t.Errorf("the prompt does not contain %s:\n%s", want, p.User)
+		}
+	}
+	if strings.Contains(p.User, "the-query") || strings.Contains(p.User, "the-raw") {
+		t.Errorf("the prompt has the query or Raw: %s", p.User)
+	}
+}

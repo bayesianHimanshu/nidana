@@ -16,7 +16,7 @@ SHELL := bash
 # The programs we put in containers. Nidana's are in cmd/, and each has a file
 # in deploy/. The shop's are in shop/, and each has a file in shop/deploy/. The
 # shop's customers are apart, in shop/traffic/.
-NIDANA_PROGRAMS := fakesnow collector-changes collector-owners collector-metrics
+NIDANA_PROGRAMS := fakesnow collector-changes collector-owners collector-metrics collector-logs
 SHOP_PROGRAMS   := storefront catalog checkout payments inventory
 PACKAGES        := $(addprefix cmd/,$(NIDANA_PROGRAMS)) $(addprefix shop/,$(SHOP_PROGRAMS) traffic)
 
@@ -34,7 +34,7 @@ NODES := w1 w2
 KUBECONFIG_FILE := $(HOME)/.kube/nidana.conf
 KUBECTL         := kubectl --kubeconfig $(KUBECONFIG_FILE)
 
-.PHONY: check fmt vet lint test vuln build dev dev-shop dev-traffic images load fault-image deploy deploy-shop deploy-monitoring deploy-traffic check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring undeploy-traffic shop-secret tools clean
+.PHONY: check fmt vet lint test vuln build dev proxy-logs dev-shop dev-traffic images load fault-image deploy deploy-shop deploy-monitoring deploy-traffic check-prometheus forward forward-shop forward-monitoring undeploy undeploy-shop undeploy-monitoring undeploy-traffic shop-secret tools clean
 
 check: fmt vet lint test vuln build
 
@@ -67,6 +67,11 @@ build:
 # Start fakesnow and the collectors on this machine. Ctrl+C stops them all.
 dev:
 	@scripts/dev.sh
+
+# Let the collector-logs of "make dev" read the shop's logs in the cluster, from
+# another terminal. It lets nothing else through. Ctrl+C stops it.
+proxy-logs:
+	@scripts/proxy-logs.sh $(KUBECONFIG_FILE)
 
 # Start the shop on this machine, with a Postgres in a container. It can run
 # beside "make dev" and "make check".
@@ -133,7 +138,7 @@ shop-secret:
 
 # Make the collectors in the cluster reachable from this machine.
 forward:
-	@scripts/forward.sh $(KUBECONFIG_FILE) nidana collector-changes:8081 collector-owners:8082 collector-metrics:8083
+	@scripts/forward.sh $(KUBECONFIG_FILE) nidana collector-changes:8081 collector-owners:8082 collector-metrics:8083 collector-logs:8084
 
 # The same for the shop's storefront. "make dev-shop" uses the same port.
 forward-shop:

@@ -50,6 +50,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"another service", "evidence.json", `"service_id": "checkout"`, `"service_id": "payments"`, `about service "payments"`},
 		{"an unknown kind", "evidence.json", `"kind": "owner"`, `"kind": "rumour"`, `unknown kind of fact "rumour"`},
 		{"a state without its times", "evidence.json", `"kind": "owner"`, `"kind": "state"`, `"state" is set: false`},
+		{"a log without its times", "evidence.json", `"kind": "owner"`, `"kind": "log"`, `"log" is set: false`},
 		{"broken evidence", "evidence.json", `[`, `{`, "evidence.json"},
 		{"broken run", "run.json", `{`, `[`, "run.json"},
 		{"a bad service name", "run.json", `"checkout"`, `"../x"`, "not a valid name"},
