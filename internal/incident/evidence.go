@@ -14,6 +14,7 @@ const (
 	FactOwner  FactKind = "owner"  // a team owns the service
 	FactState  FactKind = "state"  // whether a pod of the service answers Prometheus
 	FactMetric FactKind = "metric" // one of the service's numbers, now and usually
+	FactLog    FactKind = "log"    // the log of a container, or one message in it
 )
 
 // Fact is one thing a collector found, in fields that plain code can compare
@@ -25,8 +26,12 @@ const (
 //	state   the pod's name               one of the State constants         the moment it is about          always null
 //	metric  one of the Metric constants  always empty: see the field Metric  the end of the 5 minutes "now"  always null
 //
-// The fields State and Metric are only sent for the kinds with those names. So
-// the other kinds look the same as before these two were added.
+//	log     the pod's name, or empty     one of the Log constants           the first line of a message, the start  the last line of a message, the
+//	        if there is none                                                of what a log covers, or when we       end of what a log covers, or null
+//	                                                                        looked if there is no log
+//
+// The fields State, Metric and Log are only sent for the kinds with those names.
+// So the other kinds look the same as before these were added.
 type Fact struct {
 	Kind FactKind `json:"kind"`
 	// ServiceID is the service's name, such as "checkout", which Kubernetes
@@ -40,6 +45,7 @@ type Fact struct {
 	End    *time.Time `json:"end"`
 	State  *State     `json:"state,omitempty"`
 	Metric *Metric    `json:"metric,omitempty"`
+	Log    *Log       `json:"log,omitempty"`
 }
 
 // Evidence is one Fact, together with where it came from, so that anyone can

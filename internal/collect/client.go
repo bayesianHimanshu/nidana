@@ -27,7 +27,7 @@ const Timeout = 10 * time.Second
 const MaxBody = 8 << 20 // 8 MiB
 
 // ErrUnknownService means the service does not exist, according to every
-// collector that answered.
+// collector that answered and can tell.
 var ErrUnknownService = errors.New("unknown service")
 
 // Request says what to look up.
@@ -184,7 +184,7 @@ func (c *Client) parseEvidence(raw json.RawMessage, service string) (incident.Ev
 	}
 	switch e.Fact.Kind {
 	case incident.FactOwner:
-	case incident.FactState, incident.FactMetric:
+	case incident.FactState, incident.FactMetric, incident.FactLog:
 		if e.Query == "" || len(e.Raw) == 0 {
 			return e, errors.New("it does not say what was asked and what the source answered")
 		}

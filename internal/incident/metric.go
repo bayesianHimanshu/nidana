@@ -155,7 +155,7 @@ type Usual struct {
 	Highest Range `json:"highest"`
 }
 
-// Check returns an error if a state or metric fact contradicts itself, or if a
+// Check returns an error if a state, metric or log fact contradicts itself, or if a
 // fact of another kind has their fields.
 func (f Fact) Check() error {
 	if (f.State != nil) != (f.Kind == FactState) {
@@ -164,9 +164,14 @@ func (f Fact) Check() error {
 	if (f.Metric != nil) != (f.Kind == FactMetric) {
 		return fmt.Errorf(`a fact of kind %q, and "metric" is set: %v`, f.Kind, f.Metric != nil)
 	}
+	if (f.Log != nil) != (f.Kind == FactLog) {
+		return fmt.Errorf(`a fact of kind %q, and "log" is set: %v`, f.Kind, f.Log != nil)
+	}
 	switch f.Kind {
 	case FactState:
 		return f.checkState()
+	case FactLog:
+		return f.checkLog()
 	case FactMetric:
 		if err := f.Metric.check(f.Subject, f.Time); err != nil {
 			return fmt.Errorf("%s: %w", f.Subject, err)
