@@ -209,8 +209,13 @@ Known limits:
   rises. The rarest kind, from 0% to 10% over 40 minutes, was right in 95 of 100.
 - **Percentiles and connections have no times.** A percentile is only two edges, and of
   the connections we only see those at the moment of a scrape.
-- **"First counted" is left out** if a new pod already had some at its first scrape, or
-  if a single one came long before the others.
+- **"First counted" can start with a new pod.** If the pod already had some at its
+  first scrape, the first time is when its process started, as the pod says itself.
+  That value can be up to 1 second too early, and we leave out the rest of the second.
+  It comes from the clock of the pod's machine and the second time from that of
+  Prometheus, so it is only right if the two clocks agree.
+- **"First counted" is left out** if such a pod does not say when it started, or says
+  something that cannot be right, or if a single one came long before the others.
 - **Usual does not know the time of day.** A quiet night and a busy noon count the
   same.
 - **After Prometheus starts, there are no numbers for about 4 minutes.** It must

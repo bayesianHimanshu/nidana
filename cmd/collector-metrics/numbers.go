@@ -202,8 +202,7 @@ func (r *report) addNumber(n number) error {
 	}
 	if m.Now != nil && n.first != nil {
 		m.FirstCounted = &n.first.span
-		order = append(order, n.first.counterFrom, n.first.scrapesFrom)
-		from[n.first.counterFrom], from[n.first.scrapesFrom] = n.first.counter, n.first.scrapes
+		order = n.first.show(r, order, from)
 	}
 	return r.add(incident.Fact{Kind: incident.FactMetric, Subject: n.name, Metric: m}, order, from)
 }

@@ -234,7 +234,7 @@ func onsetText(f incident.Fact) string {
 }
 
 // firstText writes when the first event was counted, with seconds: the two times
-// are only one scrape apart.
+// are often only one scrape apart.
 func firstText(f incident.Fact) string {
 	first := f.Metric.FirstCounted
 	if first == nil {
