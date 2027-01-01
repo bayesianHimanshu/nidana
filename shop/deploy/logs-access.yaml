@@ -1,0 +1,33 @@
+# Lets collector-logs, in the namespace nidana, list the shop's pods and read their
+# logs. It can do nothing else, here or anywhere.
+#
+# Kubernetes cannot limit this to some of the pods. So the token could also read the
+# log of Postgres; the collector only asks for the containers of our own programs.
+#
+# This is here and not in deploy/, because it is a part of this namespace: "make
+# undeploy-shop" deletes it, so "make deploy-shop" has to bring it back. It does no
+# harm if the collector is not there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-logs
+rules:
+  - apiGroups: [""] # the core group, which pods are in
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: collector-logs-reads-logs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-logs
+subjects:
+  - kind: ServiceAccount
+    name: collector-logs
+    namespace: nidana

@@ -12,3 +12,4 @@ resources:
   - collector-changes.yaml
   - collector-owners.yaml
   - collector-metrics.yaml
+  - collector-logs.yaml
