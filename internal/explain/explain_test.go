@@ -102,6 +102,46 @@ func TestOnsetInPrompt(t *testing.T) {
 	}
 }
 
+// The model must not get a "usual" that is partly from after a change as if it
+// were a fair one.
+func TestMixedUsualInPrompt(t *testing.T) {
+	const numbers, problem = `"usual":{"median"`, `"usual_problem":"includes_values_after_change"`
+	before := &incident.Spread{Lowest: 0, Highest: 0.02}
+	for _, tt := range []struct {
+		name        string
+		onset       *incident.Onset
+		sent, mixed bool   // whether the numbers and the problem are sent
+		want        string // also in the prompt
+	}{
+		{"nothing changed", nil, true, false, ""},
+		{"few before", &incident.Onset{Unknown: incident.OnsetTooFew, Before: before, BeforeValues: 3}, false, true,
+			`"onset":{"between":null,"unknown":"too_few_values","before":{"lowest":0,"highest":0.02},"before_values":3}`},
+		{"few before, in an old run", &incident.Onset{Unknown: incident.OnsetTooFew}, false, true,
+			`"onset":{"between":null,"unknown":"too_few_values","before":null}`},
+		{"long ago", &incident.Onset{Unknown: incident.OnsetEarlier, Before: before, BeforeValues: 200}, false, true, `"before_values":200`},
+		{"long ago, in an old run", &incident.Onset{Unknown: incident.OnsetEarlier}, true, true, `"before":null`},
+		{"gap", &incident.Onset{Unknown: incident.OnsetGap, Before: before, BeforeValues: 7}, true, false, `"before_values":7`},
+		{"in and out", &incident.Onset{Unknown: incident.OnsetInAndOut}, true, false, ""},
+	} {
+		now, usual := incident.Exactly(0.4), incident.Exactly(0.35)
+		fact := incident.Fact{Kind: incident.FactMetric, Subject: incident.MetricFailedCalls, Time: until, Metric: &incident.Metric{
+			Of: incident.Of{Target: "stock", Outcome: "timed out"}, Unit: "per_second", Now: &now, Earlier: 11,
+			Usual: &incident.Usual{Median: usual, Lowest: usual, Highest: usual}, Onset: tt.onset,
+		}}
+		if err := fact.Check(); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		p, err := NewPrompt(testRun(), []incident.Evidence{{ID: "E1", Fact: fact}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(p.User, numbers) != tt.sent || strings.Contains(p.User, `"usual":null`) == tt.sent ||
+			strings.Contains(p.User, problem) != tt.mixed || !strings.Contains(p.User, tt.want) {
+			t.Errorf("%s: want the numbers %v, the problem %v and %s, got %s", tt.name, tt.sent, tt.mixed, tt.want, p.User)
+		}
+	}
+}
+
 // TestEvidenceCannotLeave puts text into the evidence that tries to end it and
 // to give new rules.
 func TestEvidenceCannotLeave(t *testing.T) {
