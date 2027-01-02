@@ -407,13 +407,13 @@ kubectl --kubeconfig ~/.kube/nidana.conf -n nidana rollout restart deployment/fa
 
 The injector releases a bad version of a service in the cluster, and puts the old
 one back afterwards. Like a real release, it leaves a change record in fakesnow. It
-runs on your machine and uses kubectl. There are two faults, both a bad release of
-checkout:
+runs on your machine and uses kubectl. There are three faults, all a bad release:
 
-| Fault | What fails | Changes |
-|---|---|---|
-| `checkout-discount` | every order for two or more items | only the release |
-| `checkout-order-id` | about 32% of all orders, by chance | the release, and two harmless ones |
+| Fault | Release of | What fails | Changes |
+|---|---|---|---|
+| `checkout-discount` | checkout | every order for two or more items | only the release |
+| `checkout-order-id` | checkout | about 32% of all orders, by chance | the release, and two harmless ones |
+| `payments-limit` | payments | every order over $50, about 20% of all | the release, and a harmless one of checkout |
 
 The cluster needs the traffic, Prometheus, and the present fakesnow and collectors. If
 yours are older than this section, update them once. Do that while nothing is planted:
@@ -437,14 +437,16 @@ go run ./cmd/injector revert                   # safe to run twice
 ```
 
 **Investigate 15 minutes after planting, with `-window 1h`.** By then the start times of
-the numbers are known, and both harmless changes are in the window:
+the numbers are known, and the harmless changes of both faults are in the window. For
+`checkout-order-id`:
 
 - Up to 5 minutes after the release, `score` refuses the run, and the later harmless
   change may not be there yet.
 - From about 35 minutes on, the earlier one is no longer in a window of 1 hour, and there
   are too few values before the fault to give its start.
 
-The harmless changes are only records in fakesnow. Nothing really changes for them:
+The harmless changes are only records in fakesnow. Nothing really changes for them. These
+are the records of `checkout-order-id`:
 
 | When | Kind | Summary |
 |---|---|---|
@@ -455,13 +457,37 @@ The harmless changes are only records in fakesnow. Nothing really changes for th
 All three are published together. The last one has a time in the future then, and the
 changes collector leaves it out until that time. `revert` removes all three.
 
-- `make fault-image` takes the commit that checkout runs in the cluster and adds one
-  patch from `internal/inject`. It works in a temporary copy, not in your folder.
+### A fault whose cause is in another service
+
+`payments-limit` is a bad release of payments, but the orders fail in checkout. Plant it
+in the same way, and investigate **checkout**, as someone with that alert would:
+
+```
+make fault-image FAULT=payments-limit
+go run ./cmd/injector plant payments-limit
+go run ./cmd/nidana investigate -window 1h checkout  # 15 minutes after planting
+```
+
+| When | Service | Kind | Summary |
+|---|---|---|---|
+| 6 minutes before the release | checkout | config | Shorten the wait for payment answers |
+| the release | payments | release | Refuse charges over $5,000 |
+
+Nidana looks only at the service that you name. So it sees the harmless change, but not
+the release, and cannot name the true change yet. `score` takes that into account; see
+[below](#when-the-cause-is-in-another-service). It also takes a run about storefront,
+where the same orders fail, and one about payments itself.
+
+### How it works, and its limits
+
+- `make fault-image` takes the commit that the service of the fault runs in the cluster
+  and adds one patch from `internal/inject`. It works in a temporary copy, not in your
+  folder. It knows the service from the files that the patch changes.
 - If planting fails or you press Ctrl+C, the injector undoes what it did. If that
   fails too, it prints the commands that are left. After a crash, run `revert`.
-- `revert` restores checkout first. If fakesnow does not answer, it says that the
+- `revert` restores the service first. If fakesnow does not answer, it says that the
   change record could not be confirmed as gone. Run it again later to finish.
-- If someone deployed another checkout in the meantime, such as with
+- If someone deployed another version in the meantime, such as with
   `make deploy-shop`, `revert` leaves that one alone.
 - The cluster is the one in `~/.kube/nidana.conf`. To use another:
   `make fault-image KUBECONFIG_FILE=<file>` and `injector -kubeconfig <file> plant ...`.
@@ -484,17 +510,25 @@ Known limits:
 - **The release still differs from the harmless changes.** It is the only one of kind
   `release`, and the only one after which a pod started again. In real life, a change of
   the config often restarts pods too.
-- **Only the time speaks against the later harmless change.** The first orders fail
+- **Only the time speaks against the later harmless change of `checkout-order-id`.** The first orders fail
   within seconds after the release, so the start of a number usually shows that the
   later change did not cause it. But that start is a range of 10 minutes or more. In
   about 1 of 6 simulated runs, 15 minutes after the release, it included both changes.
   Then only `first counted` shows the order, and that is missing if there were failures
   before.
+- **The time rarely speaks against the harmless change of `payments-limit`.** In nearly
+  all simulated runs, the range in which the errors began included this change too. Only
+  `first counted` shows that orders still worked after it, and that is missing if
+  checkout had failures before. What is left is that payments answered with a 400, which
+  a shorter wait cannot cause.
+- **Payments hardly shows its own fault.** It writes no log line for a 400, and its error
+  share counts only answers from 500 on. A run about payments sees more refused calls,
+  counted by checkout.
 - **A harmless change is only harmless because we made it up.** The agent cannot look
   into the config to find that out.
 - **Change numbers are used again.** After a revert, the next fault gets the same
   number. The incident ID tells them apart.
-- **The time of the revert can be late.** If someone deployed another checkout, the
+- **The time of the revert can be late.** If someone deployed another version, the
   fault ended then, but the true cause has the time when you ran `revert`.
 - **Only one fault at a time,** and only from one machine.
 
@@ -532,8 +566,8 @@ FAULTY runs: 1
 
 If the fault came with harmless changes, they are in that list too, marked `(harmless)`,
 so you can see which one misled the model. `2, 1 of them unsure` means that one of those
-two answers was "not clear". If such a change is not in the run, the report says that the
-run is easier than it could be.
+two answers was "not clear". If such a change is not in the run, although it is one of the
+same service, the report says that the run is easier than it could be.
 
 | | Faulty run | Healthy run |
 |---|---|---|
@@ -541,6 +575,34 @@ run is easier than it could be.
 | **wrong** | another change, no change, or nothing wrong | |
 | **false alarm** | | a likely cause |
 | **unsure** | not clear | not clear |
+
+### When the cause is in another service
+
+A run about checkout during `payments-limit` is scored too, although the true change is
+not in its evidence. The report shows such runs apart, and never adds them to the others:
+
+```
+FAULTY runs with the cause in another service: 1
+  runs/20261231T164000Z-checkout
+    faulty: checkout, but the cause is in payments; the true change CHG0030018 is not in the evidence, so "right" is not possible (inc-20261231T162500Z-payments)
+    right: not possible, in 10 answers
+    no change named: 4, wrong: 3, unsure: 3, calls that failed: 0
+```
+
+| Verdict | Answer |
+|---|---|
+| **right** | it suspects the true change; only possible if that is in the evidence |
+| **no change named** | a likely cause, but no change |
+| **unsure** | not clear |
+| **wrong** | another change, or nothing wrong |
+
+**No change named** is neither right nor wrong: code cannot tell whether the text blames
+the right service. So the report lists the summaries of these answers, for you to judge.
+
+Only the services that the fault is known to break can be scored like this. A run about
+any other one is refused.
+
+### What the rest means
 
 - **Faulty** means that the run ends while the fault is planted, at least 5 minutes after
   the start. **Healthy** means that its window touches no planted fault. Everything in
@@ -566,8 +628,8 @@ be saved in the repository or beside the runs, and the agent must never get acce
 
 What a score does **not** prove:
 
-- **That it works for other faults.** There are only two so far, both a bad release of
-  checkout, and they may be easy ones.
+- **That it works for other faults.** There are only three so far, all a bad release, and
+  they may be easy ones.
 - **That it works for other incidents of the same fault.** Ten tries on one run are not
   ten incidents. The 95% range only says how much the answers about that run vary by
   chance. A total over several runs has no range for the same reason.
