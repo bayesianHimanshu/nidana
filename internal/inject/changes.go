@@ -43,12 +43,27 @@ func (f Fault) changes(a *active, started, finished time.Time) []incident.Change
 	for i, h := range f.Harmless {
 		commit := sha1.Sum([]byte(a.Commit + "\n" + h.Summary)) // made up, like that of the release
 		list = append(list, incident.Change{
-			ID: a.Truth.Harmless[i], ServiceID: f.Service, Kind: h.Kind,
+			ID: a.Truth.Harmless[i], ServiceID: f.serviceOf(h), Kind: h.Kind,
 			Started: started.Add(h.After), Finished: finished.Add(h.After), Commit: hex.EncodeToString(commit[:]), Summary: h.Summary,
 		})
 	}
 	slices.SortFunc(list, func(x, y incident.Change) int { return x.Started.Compare(y.Started) })
 	return list
+}
+
+// harmlessElsewhere returns the services of the harmless changes that do not belong to
+// the service of the fault, by the numbers of the changes. Without any, it is nil.
+func (f Fault) harmlessElsewhere(numbers []string) map[string]string {
+	var elsewhere map[string]string
+	for i, h := range f.Harmless {
+		if service := f.serviceOf(h); service != f.Service {
+			if elsewhere == nil {
+				elsewhere = map[string]string{}
+			}
+			elsewhere[numbers[i]] = service
+		}
+	}
+	return elsewhere
 }
 
 // changeNames names every change that was published, such as "CHG0030017".

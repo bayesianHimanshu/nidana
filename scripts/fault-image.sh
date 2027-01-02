@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the image of a fault and loads it on the nodes: the commit that checkout
-# runs in the cluster now, plus one patch from internal/inject. It changes
+# Builds the image of a fault and loads it on the nodes: the commit that its
+# service runs in the cluster now, plus one patch from internal/inject. It changes
 # nothing in the cluster. Use it through "make fault-image".
 #
 # It works in a temporary copy of that commit, never in this folder, so what you
@@ -16,10 +16,18 @@ if [ $# -ne 5 ]; then
 fi
 kubeconfig=$1 nodes=$2 registry=$3 injector_dir=$4 fault=$5
 
-service=checkout # the only one that has a fault so far
 patch=$PWD/internal/inject/$fault.patch
 if [ ! -f "$patch" ]; then
 	echo "There is no patch for a fault called \"$fault\"." >&2
+	exit 1
+fi
+
+# The fault belongs to the service whose folder the patch changes. A path that is not
+# in shop/<service>/ stays as it is, and is no service then.
+service=$({ git apply --numstat "$patch" || true; } | cut -f3 | sed -E 's|^shop/([^/]+)/.*|\1|' | sort -u)
+if [[ ! $service =~ ^[a-z]+$ ]] || [ ! -f "shop/$service/main.go" ]; then
+	echo "Cannot tell which service $patch belongs to. It must change files of exactly one, but it changes:" >&2
+	echo "$service" >&2
 	exit 1
 fi
 

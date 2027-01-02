@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bayesianHimanshu/nidana/internal/incident"
+	"github.com/bayesianHimanshu/nidana/internal/truth"
 )
 
 func TestChangeNumbers(t *testing.T) {
@@ -100,4 +101,42 @@ func TestPlantWithHarmless(t *testing.T) {
 	l.change(func(c *fakeCluster) { c.Fail = "" })
 	l.revert()
 	l.wantClean(oldImage)
+}
+
+// TestPlantInAnotherService plants a fault whose harmless change is in checkout.
+func TestPlantInAnotherService(t *testing.T) {
+	t.Parallel()
+	l := newLabFor(t, paymentsLimit)
+	l.plantFault(paymentsLimit)
+
+	var changes []incident.Change
+	if err := json.Unmarshal([]byte(l.cluster().Served), &changes); err != nil || len(changes) != 2 {
+		t.Fatalf("fakesnow serves %q (error %v), want two changes", l.cluster().Served, err)
+	}
+	harmless, release := changes[0], changes[1]
+	if harmless.ID != "CHG0030017" || harmless.ServiceID != "checkout" || harmless.Kind != incident.ChangeConfig ||
+		harmless.Summary != "Shorten the wait for payment answers" || release.Started.Sub(harmless.Started) != 6*time.Minute {
+		t.Errorf("harmless change = %+v", harmless)
+	}
+	if release.ID != "CHG0030018" || release.ServiceID != "payments" || release.Kind != incident.ChangeRelease || release.Summary != "Refuse charges over $5,000" {
+		t.Errorf("release = %+v", release)
+	}
+
+	want := truth.Record{
+		IncidentID: l.records()[0].IncidentID, Fault: "payments-limit", Service: "payments", Cause: truth.BadRelease,
+		ChangeID: "CHG0030018", Team: "Payments", AlsoBreaks: []string{"checkout", "storefront"},
+		Harmless: []string{"CHG0030017"}, HarmlessElsewhere: map[string]string{"CHG0030017": "checkout"}, Planted: release.Started,
+	}
+	if got := l.records()[0]; !reflect.DeepEqual(got, want) {
+		t.Errorf("true cause = %+v\nwant %+v", got, want)
+	}
+
+	// By hand, it is the image of payments, and one command for both records.
+	l.change(func(c *fakeCluster) { c.Hang = "rollout status" })
+	l.in.limits = limits{call: 2 * time.Second, rollout: 100 * time.Millisecond, follow: 2 * time.Second, poll: time.Millisecond}
+	wantError(t, l.in.Revert(t.Context()), "could not restore payments", "set image deployment/payments payments="+oldImageOf(paymentsLimit),
+		"rollout status deployment/payments", "delete configmap fakesnow-changes")
+	l.change(func(c *fakeCluster) { c.Hang = "" })
+	l.revert()
+	l.wantClean(oldImageOf(paymentsLimit))
 }

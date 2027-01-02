@@ -1,0 +1,23 @@
+diff --git a/shop/payments/server.go b/shop/payments/server.go
+index 003bc9e..248df29 100644
+--- a/shop/payments/server.go
++++ b/shop/payments/server.go
+@@ -15,6 +15,9 @@ import (
+ // maxAmountCents is the largest possible order.
+ const maxAmountCents = api.MaxQuantity * api.MaxPriceCents
+ 
++// maxCharge is the most that we take for one order.
++const maxCharge = 5000
++
+ // server charges orders. It never logs a payment token.
+ type server struct {
+ 	db      *database.DB
+@@ -80,5 +83,8 @@ func checkAmount(cents int64) error {
+ 	if cents < 1 || cents > maxAmountCents {
+ 		return fmt.Errorf("amount_cents must be from 1 to %d", int64(maxAmountCents))
+ 	}
++	if cents > maxCharge {
++		return fmt.Errorf("amount_cents must be at most %d", maxCharge)
++	}
+ 	return nil
+ }

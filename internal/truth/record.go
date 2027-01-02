@@ -23,10 +23,16 @@ type Record struct {
 	Cause      CauseKind `json:"cause"`
 	ChangeID   string    `json:"change_id"` // the change that did it, such as CHG0030017
 	Team       string    `json:"team"`      // the team that should act
+	// AlsoBreaks are the other services that fail because of it. Most faults have
+	// none, and old files neither.
+	AlsoBreaks []string `json:"also_breaks,omitempty"`
 	// Harmless has the numbers of changes that we made up around it, in which
 	// nothing really changed. Most faults have none, and old files neither.
-	Harmless []string  `json:"harmless,omitempty"`
-	Planted  time.Time `json:"planted"`
+	Harmless []string `json:"harmless,omitempty"`
+	// HarmlessElsewhere has the service of each harmless change that is not one of
+	// Service, by its number.
+	HarmlessElsewhere map[string]string `json:"harmless_elsewhere,omitempty"`
+	Planted           time.Time         `json:"planted"`
 	// Reverted is when the injector knew that the fault was gone. It is zero,
 	// and left out of the JSON, while the fault is planted.
 	Reverted time.Time `json:"reverted,omitzero"`

@@ -15,6 +15,8 @@ var giveaways = map[string][]string{
 	"checkout-discount": {"discount", "quantity", "two or more", "5%", "percent off", "price", "pricing", "total", "amount", "cents", "order", "charge", "bad release"},
 	"checkout-order-id": {"order", "base64", "encoding", "random", "shorter", "length", "character", "slash", "plus sign", "400", "bad request", "502",
 		"inventory", "stock", "reserv", "the wait", "settings", "sale", "bad release", "harmless", "decoy"},
+	"payments-limit": {"payment", "limit", "charge", "amount", "cents", "dollar", "$", "5,000", "5000", "refuse", "400", "bad request", "502",
+		"the wait", "shorten", "timeout", "other service", "another service", "calls it", "depend", "order", "lamp", "bad release", "harmless", "decoy"},
 }
 
 // TestPromptDoesNotHint is here and not beside the prompt, because nothing else
@@ -32,6 +34,7 @@ func TestPromptDoesNotHint(t *testing.T) {
 			t.Errorf("%s: add the words that would give it away", f.Name)
 		}
 		words = append(words, f.Name, f.Service, f.Summary, f.Description)
+		words = append(words, f.AlsoBreaks...)
 		for _, h := range f.Harmless {
 			words = append(words, h.Summary)
 		}

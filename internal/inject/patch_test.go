@@ -1,9 +1,11 @@
 package inject
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,28 +55,43 @@ func run(t *testing.T, dir, program string, args ...string) string {
 }
 
 // TestOrderIDs sends orders through the patched checkout, and an ID with each of the
-// two bad characters to the real inventory. The tests in testdata run in a copy, as a
-// part of the two programs.
+// two bad characters to the real inventory.
 func TestOrderIDs(t *testing.T) {
+	testPatched(t, checkoutOrderID, "order_id", map[string]string{"checkout": "TestShare", "inventory": "TestRefused"})
+}
+
+// TestLimit follows an order through the shop, with patched payments: what traffic
+// orders at the prices of catalog, what payments says to it, and what checkout makes
+// of that.
+func TestLimit(t *testing.T) {
+	testPatched(t, paymentsLimit, "limit", map[string]string{"traffic": "TestShare", "payments": "TestRefused", "checkout": "TestFails"})
+}
+
+// testPatched runs tests from testdata in a copy of the code with the patch of f, as a
+// part of the programs. tests has the name of the test for each service.
+func testPatched(t *testing.T, f Fault, about string, tests map[string]string) {
+	t.Helper()
 	repo := newRepoCopy(t)
-	patch, err := filepath.Abs("checkout-order-id.patch")
+	patch, err := filepath.Abs(f.Name + ".patch")
 	if err != nil {
 		t.Fatal(err)
 	}
 	run(t, repo.dir, "git", "apply", patch)
-	for _, service := range []string{"checkout", "inventory"} {
-		raw, err := os.ReadFile("testdata/" + service + "_order_id_test.go.txt")
+	args := []string{"test", "-v", "-run", "^(" + strings.Join(slices.Collect(maps.Values(tests)), "|") + ")$"}
+	for service := range tests {
+		raw, err := os.ReadFile("testdata/" + service + "_" + about + "_test.go.txt")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(repo.dir, "shop", service, "order_id_test.go"), raw, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(repo.dir, "shop", service, about+"_test.go"), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		args = append(args, "./shop/"+service)
 	}
-	out := run(t, repo.dir, "go", "test", "-v", "-run", "^(TestShare|TestRefused)$", "./shop/checkout", "./shop/inventory")
-	for _, name := range []string{"TestShare", "TestRefused"} {
-		if !strings.Contains(out, "--- PASS: "+name) {
-			t.Errorf("%s did not run:\n%s", name, out)
+	out := run(t, repo.dir, "go", args...)
+	for service, name := range tests {
+		if !strings.Contains(out, "--- PASS: "+name+" ") {
+			t.Errorf("%s of %s did not run:\n%s", name, service, out)
 		}
 	}
 }

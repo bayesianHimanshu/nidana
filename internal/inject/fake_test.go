@@ -23,9 +23,10 @@ import (
 
 // fakeCluster is that file. Tests set the fields to make kubectl misbehave.
 type fakeCluster struct {
-	Image       string   // what checkout runs; "" if there is no checkout
+	Service     string   // the only one in the shop; kubectl refuses to touch another
+	Image       string   // what it runs; "" if it is not there
 	OnNodes     []string // the images that can start
-	Unhealthy   bool     // checkout has a pod that is not available
+	Unhealthy   bool     // it has a pod that is not available
 	NoSnow      bool     // the namespace nidana does not exist
 	OldSnow     bool     // fakesnow does not mount the ConfigMap
 	Record      string   // what is in the ConfigMap; "" if there is none
@@ -128,9 +129,9 @@ func fakeKubectl(args []string) error {
 // do carries out one command and returns what kubectl prints.
 func (c *fakeCluster) do(command string, stdin []byte) (string, error) {
 	const snowProxy = "get --raw /api/v1/namespaces/nidana/services/fakesnow:http/proxy/api/now/table/change_request?sysparm_fields=number,u_git_commit"
-	image, isSetImage := strings.CutPrefix(command, "-n shop set image deployment/checkout checkout=")
+	image, isSetImage := strings.CutPrefix(command, "-n shop set image deployment/"+c.Service+" "+c.Service+"=")
 	switch {
-	case command == "-n shop get deployment checkout --ignore-not-found -o json":
+	case command == "-n shop get deployment "+c.Service+" --ignore-not-found -o json":
 		if c.Image == "" {
 			return "", nil
 		}
@@ -139,17 +140,17 @@ func (c *fakeCluster) do(command string, stdin []byte) (string, error) {
 			available = 0
 		}
 		return fmt.Sprintf(`{"metadata":{"generation":3},
-			"spec":{"replicas":1,"template":{"spec":{"containers":[{"name":"checkout","image":%q}]}}},
-			"status":{"observedGeneration":3,"replicas":1,"updatedReplicas":1,"availableReplicas":%d}}`, c.Image, available), nil
+			"spec":{"replicas":1,"template":{"spec":{"containers":[{"name":%q,"image":%q}]}}},
+			"status":{"observedGeneration":3,"replicas":1,"updatedReplicas":1,"availableReplicas":%d}}`, c.Service, c.Image, available), nil
 
 	case isSetImage:
 		if c.Image == "" {
 			return "", errors.New("Error from server (NotFound): deployment not found")
 		}
 		c.Image = image
-		return "deployment.apps/checkout image updated\n", nil
+		return "deployment.apps/" + c.Service + " image updated\n", nil
 
-	case strings.HasPrefix(command, "-n shop rollout status deployment/checkout --timeout="):
+	case strings.HasPrefix(command, "-n shop rollout status deployment/"+c.Service+" --timeout="):
 		if !slices.Contains(c.OnNodes, c.Image) {
 			return "", errors.New("error: timed out waiting for the condition")
 		}

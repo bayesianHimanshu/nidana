@@ -97,7 +97,10 @@ func (in *Injector) prepare(ctx context.Context, f Fault) (*active, error) {
 			Cause:      f.Cause,
 			ChangeID:   number,
 			Team:       f.Team,
+			AlsoBreaks: f.AlsoBreaks,
 			Harmless:   harmless,
+
+			HarmlessElsewhere: f.harmlessElsewhere(harmless),
 		},
 		Commit:     commit,
 		Kubeconfig: in.kubectl.kubeconfig,

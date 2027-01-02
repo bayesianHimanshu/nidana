@@ -101,7 +101,7 @@ images:
 load:
 	@scripts/load.sh "$(NODES)" $(foreach package,$(PACKAGES),$(REGISTRY)/$(notdir $(package)):$(TAG))
 
-# Build the image of a fault from the commit that checkout runs in the cluster now
+# Build the image of a fault from the commit that its service runs in the cluster now
 # plus a patch, and copy it to the nodes. This does not plant it. INJECTOR_DIR is
 # where the injector keeps its files; name another one there with -dir.
 FAULT        := checkout-discount

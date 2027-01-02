@@ -1,0 +1,72 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
+	"testing"
+)
+
+// TestShare lets the customers of traffic order at the prices of the real catalog. Both
+// are programs, which cannot import each other, so the prices are read from the code.
+func TestShare(t *testing.T) {
+	code, err := os.ReadFile("../catalog/server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prices := map[string]int{}
+	list := ""
+	for _, m := range regexp.MustCompile(`{ID: "(\w+)", .*PriceCents: (\d+)}`).FindAllStringSubmatch(string(code), -1) {
+		price, err := strconv.Atoi(m[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		prices[m[1]] = price
+		list += fmt.Sprintf(`,{"id":%q}`, m[1])
+	}
+	if len(prices) != 5 {
+		t.Fatalf("found %d products in the catalog, want 5: %v", len(prices), prices)
+	}
+
+	over := map[string]int{} // the orders over $50, such as "2 lamp"
+	orders, tooDear := 0, 0
+	storefront := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = fmt.Fprintf(w, `{"products":[%s]}`, list[1:])
+			return
+		}
+		var order struct {
+			ProductID string `json:"product_id"`
+			Quantity  int    `json:"quantity"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&order); err != nil || prices[order.ProductID] == 0 {
+			t.Errorf("order %+v (%v)", order, err)
+		}
+		orders++
+		if order.Quantity*prices[order.ProductID] > 5000 {
+			tooDear++
+			over[fmt.Sprintf("%d %s", order.Quantity, order.ProductID)]++
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer storefront.Close()
+
+	c := &customer{baseURL: storefront.URL, http: storefront.Client()}
+	random := rand.New(rand.NewPCG(1, 2)) // always the same customers
+	for orders < 4000 {
+		if p := newPlan(random); p.order {
+			c.visit(p)
+		}
+	}
+	if share := float64(tooDear) / float64(orders); share < 0.18 || share > 0.22 {
+		t.Errorf("%.1f%% of the orders are over $50, want about 20%%", 100*share)
+	}
+	if len(over) != 2 || over["1 lamp"] == 0 || over["2 lamp"] == 0 {
+		t.Errorf("over $50 are %v, want only one lamp and two", over)
+	}
+}

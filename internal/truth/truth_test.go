@@ -29,11 +29,18 @@ func TestSaveAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "reverted") || strings.Contains(string(raw), "harmless") {
-		t.Errorf("a planted fault has a time for reverted, or harmless changes:\n%s", raw)
+	// An old file has none of these, and must still load.
+	for _, field := range []string{"reverted", "harmless", "also_breaks"} {
+		if strings.Contains(string(raw), field) {
+			t.Errorf("the record has %q, but nothing was set:\n%s", field, raw)
+		}
+	}
+	if got, err := Load(dir, "inc-1"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Load = %+v (%v), want %+v", got, err, want)
 	}
 
 	want.Reverted, want.Harmless = want.Planted.Add(time.Hour), []string{"CHG0030016", "CHG0030018"}
+	want.AlsoBreaks, want.HarmlessElsewhere = []string{"storefront"}, map[string]string{"CHG0030016": "storefront"}
 	if err := Save(dir, want); err != nil {
 		t.Fatal(err)
 	}

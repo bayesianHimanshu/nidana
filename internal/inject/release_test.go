@@ -14,7 +14,9 @@ func imageScript(t *testing.T, repo repoCopy, injectorDir, current, fault string
 	t.Helper()
 	bin, built := t.TempDir(), t.TempDir()
 	for name, script := range map[string]string{
-		"kubectl": `echo "registry.example/shop/checkout:` + current + `"`,
+		// The script asks for "... get deployment <service> ...".
+		"kubectl": `service=${*##*get deployment }
+			echo "registry.example/shop/${service%% *}:` + current + `"`,
 		// "build" keeps its last argument, which is the folder to build from.
 		// "save" writes the file that load.sh asks for.
 		"nerdctl": `echo "nerdctl $*"
@@ -63,7 +65,7 @@ func testImageScript(t *testing.T, f Fault) {
 	if len(commit) != 40 || !strings.HasPrefix(commit, tag) || len(tag) != len(repo.tag) {
 		t.Errorf("commit %q and tag %q do not look like real ones", commit, tag)
 	}
-	if want := "-t registry.example/shop/checkout:" + tag + " "; !strings.Contains(out, want) {
+	if want := "-t registry.example/shop/" + f.Service + ":" + tag + " "; !strings.Contains(out, want) || !strings.Contains(out, "PACKAGE=shop/"+f.Service+" ") {
 		t.Errorf("the injector expects %q, but the script did this:\n%s", want, out)
 	}
 
@@ -111,11 +113,42 @@ func TestImageScriptRefuses(t *testing.T) {
 	}
 }
 
+// TestImageScriptCannotTell has patches that do not belong to exactly one service.
+func TestImageScriptCannotTell(t *testing.T) {
+	repo := newRepoCopy(t)
+	edit := func(file string) string {
+		return "--- a/" + file + "\n+++ b/" + file + "\n@@ -1 +1 @@\n-old\n+new\n"
+	}
+	for name, patch := range map[string]string{
+		"two":      edit("shop/checkout/main.go") + edit("shop/payments/main.go"),
+		"shared":   edit("shop/internal/api/api.go"),
+		"more":     edit("shop/payments/main.go") + edit("go.mod"),
+		"outside":  edit("cmd/nidana/main.go"),
+		"no-patch": "",
+	} {
+		if err := os.WriteFile(filepath.Join(repo.dir, "internal/inject", name+".patch"), []byte(patch), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := imageScript(t, repo, t.TempDir(), repo.tag, name)
+		if err == nil || !strings.Contains(out, "Cannot tell which service") || strings.Contains(out, "nerdctl") {
+			t.Errorf("%s: error %v, output %q; want that it cannot tell", name, err, out)
+		}
+	}
+}
+
 // TestSameTagAsEver: a new fault must not change the image of an old one.
 func TestSameTagAsEver(t *testing.T) {
-	commit, tag, err := checkoutDiscount.commitAndTag("1d8d000")
-	if err != nil || commit != "feea97959e20f4bf15d38650d3218940bbc88ab1" || tag != "feea979" {
-		t.Errorf("commit %s, tag %s, error %v", commit, tag, err)
+	for _, tt := range []struct {
+		fault       Fault
+		commit, tag string
+	}{
+		{checkoutDiscount, "feea97959e20f4bf15d38650d3218940bbc88ab1", "feea979"},
+		{checkoutOrderID, "8439ed3b477784f67a9993113d4356745fccf231", "8439ed3"},
+	} {
+		commit, tag, err := tt.fault.commitAndTag("1d8d000")
+		if err != nil || commit != tt.commit || tag != tt.tag {
+			t.Errorf("%s: commit %s, tag %s, error %v", tt.fault.Name, commit, tag, err)
+		}
 	}
 }
 

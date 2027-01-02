@@ -1,0 +1,29 @@
+package main
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/bayesianHimanshu/nidana/shop/internal/api"
+	"github.com/bayesianHimanshu/nidana/shop/internal/web"
+)
+
+// TestFails has payments that refuse an order in the same way as the patched ones.
+func TestFails(t *testing.T) {
+	sh := newShop(t)
+	sh.onCharge = func(w http.ResponseWriter, _ *http.Request) {
+		web.WriteError(w, sh.log, http.StatusBadRequest, api.BadRequest, "amount_cents must be at most 5000")
+	}
+	w, _ := sh.place(`{"product_id":"lamp","quantity":1,"unit_price_cents":5995,"payment_token":"tok_ok"}`)
+	if w.Code != http.StatusBadGateway {
+		t.Errorf("got %d %s, want 502", w.Code, w.Body)
+	}
+	for _, want := range []string{`"msg":"order not placed: not charged"`, `"error":"payments answered 400 bad_request"`} {
+		if !strings.Contains(sh.logs.String(), want) {
+			t.Errorf("the log does not have %s:\n%s", want, sh.logs.String())
+		}
+	}
+	sh.wantCalls(t, "reserve", "charge", "release") // the stock is given back
+	sh.wantCounted(t, failed)
+}

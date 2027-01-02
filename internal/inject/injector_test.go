@@ -25,9 +25,15 @@ type lab struct {
 	out *bytes.Buffer
 }
 
-// newLab returns a cluster with a healthy shop. The images of all faults are on the
-// nodes.
+// newLab returns a cluster with a healthy checkout.
 func newLab(t *testing.T) *lab {
+	t.Helper()
+	return newLabFor(t, checkoutDiscount)
+}
+
+// newLabFor returns a cluster with a healthy service of f. The images of all faults of
+// that service are on the nodes.
+func newLabFor(t *testing.T, f Fault) *lab {
 	t.Helper()
 	dir := t.TempDir()
 	self, err := os.Executable()
@@ -39,11 +45,13 @@ func newLab(t *testing.T) *lab {
 	}
 	l := &lab{t: t, dir: dir, out: &bytes.Buffer{}}
 	l.in = testInjector(dir, l.out)
-	onNodes := []string{oldImage, otherImage}
-	for _, f := range Faults() {
-		onNodes = append(onNodes, imageOf(t, f))
+	onNodes := []string{oldImageOf(f), otherImage}
+	for _, other := range Faults() {
+		if other.Service == f.Service {
+			onNodes = append(onNodes, imageOf(t, other))
+		}
 	}
-	l.save(&fakeCluster{Image: oldImage, OnNodes: onNodes, ServedAfter: 2})
+	l.save(&fakeCluster{Service: f.Service, Image: oldImageOf(f), OnNodes: onNodes, ServedAfter: 2})
 	return l
 }
 
@@ -64,8 +72,11 @@ func imageOf(t *testing.T, f Fault) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return "registry.example/shop/checkout:" + tag
+	return "registry.example/shop/" + f.Service + ":" + tag
 }
+
+// oldImageOf is what the service of f runs before the fault.
+func oldImageOf(f Fault) string { return strings.Replace(oldImage, "checkout", f.Service, 1) }
 
 func (l *lab) cluster() *fakeCluster {
 	l.t.Helper()
@@ -139,7 +150,7 @@ func (l *lab) wantClean(image string) {
 	l.t.Helper()
 	c := l.cluster()
 	if c.Image != image {
-		l.t.Errorf("checkout runs %q, want %q", c.Image, image)
+		l.t.Errorf("%s runs %q, want %q", c.Service, c.Image, image)
 	}
 	if c.Record != "" || c.Served != "" {
 		l.t.Errorf("the change record is still there: ConfigMap %q, served %q", c.Record, c.Served)
@@ -229,11 +240,11 @@ func TestPlantAndRevert(t *testing.T) {
 func TestNothingNamesTheFault(t *testing.T) {
 	t.Parallel()
 	for _, f := range Faults() {
-		l := newLab(t)
+		l := newLabFor(t, f)
 		l.plantFault(f)
 		l.revert()
 		for _, call := range l.cluster().Calls {
-			for _, word := range []string{"fault", "inject", "plant", "truth", "bad", "broken", "inc-", "harmless", "decoy", "innocent", "base64", f.Name} {
+			for _, word := range []string{"fault", "inject", "plant", "truth", "bad", "broken", "inc-", "harmless", "decoy", "innocent", "base64", "elsewhere", "also_breaks", "cents", f.Name} {
 				if strings.Contains(strings.ToLower(call), word) {
 					t.Errorf("%s: %q is in: %s", f.Name, word, call)
 				}
@@ -283,7 +294,7 @@ func TestPlantFails(t *testing.T) {
 		edit func(c *fakeCluster)
 		want string
 	}{
-		{"image missing on the node", func(c *fakeCluster) { c.OnNodes = []string{oldImage} }, "make fault-image"},
+		{"image missing on the node", func(c *fakeCluster) { c.OnNodes = []string{c.Image} }, "make fault-image"},
 		{"the ConfigMap cannot be created", func(c *fakeCluster) { c.Fail = "create" }, "Unable to connect"},
 		{"creating the ConfigMap never returns", func(c *fakeCluster) { c.Hang = "create" }, "no answer within"},
 		{"fakesnow never sees the record", func(c *fakeCluster) { c.ServedAfter = 1_000_000 }, "still answers as before"},
@@ -292,11 +303,11 @@ func TestPlantFails(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(f.Name+", "+tt.name, func(t *testing.T) {
 				t.Parallel()
-				l := newLab(t)
+				l := newLabFor(t, f)
 				l.in.limits.call, l.in.limits.follow = 2*time.Second, 2*time.Second
 				l.change(tt.edit)
 				wantError(t, l.in.Plant(t.Context(), f.Name), "everything was undone", tt.want)
-				l.wantClean(oldImage)
+				l.wantClean(oldImageOf(f))
 				if len(l.records()) != 0 {
 					t.Error("a plant that failed left a true cause")
 				}
@@ -341,7 +352,7 @@ func testCrash(t *testing.T, f Fault, before bool) {
 	t.Parallel()
 	finished := false
 	for call := 1; !finished; call++ {
-		l := newLab(t)
+		l := newLabFor(t, f)
 		l.change(func(c *fakeCluster) { c.KillAt, c.KillPre = call, before })
 		cmd := exec.CommandContext(t.Context(), os.Args[0])
 		cmd.Env = append(os.Environ(), "INJECT_TEST_PLANT="+l.dir, "INJECT_TEST_FAULT="+f.Name)
@@ -351,13 +362,13 @@ func testCrash(t *testing.T, f Fault, before bool) {
 			t.Fatalf("call %d: the injector was not killed: %v\n%s", call, err, out)
 		}
 		c := l.cluster()
-		if (c.Image != oldImage || c.Record != "") && !l.isActive() {
+		if (c.Image != oldImageOf(f) || c.Record != "") && !l.isActive() {
 			t.Errorf("call %d: the cluster was changed, but there is no active.json", call)
 		}
 
 		l.change(func(c *fakeCluster) { c.KillAt = 0 })
 		l.revert()
-		l.wantClean(oldImage)
+		l.wantClean(oldImageOf(f))
 		if finished && call < 8 {
 			t.Errorf("only %d calls were tried; is this test still right?", call-1)
 		}
@@ -533,16 +544,25 @@ func TestOtherKubeconfig(t *testing.T) {
 
 // TestNamesMatchTheManifests keeps our names the same as in the deploy files.
 func TestNamesMatchTheManifests(t *testing.T) {
-	for file, want := range map[string][]string{
+	want := map[string][]string{
 		"deploy/fakesnow.yaml": {
 			"  name: " + snowService + "\n", "name: " + configMapName + "\n", "optional: true",
 			"-extra-changes=/etc/fakesnow/" + configMapFile + "\n", "mountPath: /etc/fakesnow\n", "- name: http\n",
 		},
 		"deploy/kustomization.yaml":      {"namespace: " + snowNamespace + "\n"},
 		"shop/deploy/kustomization.yaml": {"namespace: " + shopNamespace + "\n"},
-		"shop/deploy/checkout.yaml":      {"        - name: " + checkoutDiscount.Service + "\n"},
-		"cmd/fakesnow/data.json":         {`"name": "` + checkoutDiscount.Team + `"`},
-	} {
+	}
+	for _, f := range Faults() {
+		want["cmd/fakesnow/data.json"] = append(want["cmd/fakesnow/data.json"], `"name": "`+f.Team+`"`)
+		services := append([]string{f.Service}, f.AlsoBreaks...)
+		for _, h := range f.Harmless {
+			services = append(services, f.serviceOf(h))
+		}
+		for _, service := range services {
+			want["shop/deploy/"+service+".yaml"] = []string{"        - name: " + service + "\n"}
+		}
+	}
+	for file, want := range want {
 		raw, err := os.ReadFile("../../" + file)
 		if err != nil {
 			t.Fatal(err)
