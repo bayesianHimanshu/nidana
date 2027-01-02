@@ -35,8 +35,16 @@ type Label struct {
 	Incident *truth.Record `json:"incident"` // null for a healthy run
 	// TrueChange is the evidence ID of the change that did it, such as "E1". IDs
 	// belong to one run, so unlike a change number it cannot mean another change.
+	// It is empty if the change is not in the evidence, which only a run with
+	// Elsewhere can have.
 	TrueChange string `json:"true_change"`
+	// Elsewhere means that the run is about a service that the fault breaks too, and
+	// not about the one that causes it.
+	Elsewhere bool `json:"elsewhere"`
 }
+
+// canBeRight reports whether there is a right answer that the evidence allows.
+func (l Label) canBeRight() bool { return l.Kind == Healthy || l.TrueChange != "" }
 
 // LoadTruth reads the true causes in dir. It returns an error if they are not
 // complete, because every incident it misses would make a run look healthy.
@@ -99,8 +107,9 @@ func LabelRun(run evidence.Run, items []incident.Evidence, records []truth.Recor
 	}
 
 	r := *during
+	elsewhere := run.Service != r.Service
 	switch {
-	case run.Service != r.Service:
+	case elsewhere && !slices.Contains(r.AlsoBreaks, run.Service):
 		return Label{}, fmt.Errorf("it is about %s, but the fault was in %s (%s)", run.Service, r.Service, r.IncidentID)
 	case run.Until.Before(r.Planted.Add(minFault)):
 		return Label{}, fmt.Errorf("it ends too soon after the fault was planted: %s, and it takes %s (%s)", run.Until.Sub(r.Planted), minFault, r.IncidentID)
@@ -112,8 +121,11 @@ func LabelRun(run evidence.Run, items []incident.Evidence, records []truth.Recor
 	i := slices.IndexFunc(items, func(e incident.Evidence) bool {
 		return e.Fact.Kind == incident.FactChange && e.Fact.Subject == r.ChangeID && e.Fact.Time.Equal(r.Planted)
 	})
+	if i < 0 && elsewhere {
+		return Label{Kind: Faulty, Incident: &r, Elsewhere: true}, nil
+	}
 	if i < 0 {
 		return Label{}, fmt.Errorf("the change that caused the fault is not in its evidence, so no answer could name it (%s)", r.IncidentID)
 	}
-	return Label{Kind: Faulty, Incident: &r, TrueChange: items[i].ID}, nil
+	return Label{Kind: Faulty, Incident: &r, TrueChange: items[i].ID, Elsewhere: elsewhere}, nil
 }

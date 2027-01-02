@@ -34,7 +34,7 @@ func suspects(l Label, items []incident.Evidence) []Suspect {
 		if e.Fact.Kind == incident.FactChange {
 			list = append(list, Suspect{
 				Evidence: e.ID, Change: e.Fact.Subject, Kind: e.Fact.Value, Started: e.Fact.Time,
-				True: e.ID == l.TrueChange, Harmless: slices.Contains(l.Incident.Harmless, e.Fact.Subject),
+				True: l.TrueChange != "" && e.ID == l.TrueChange, Harmless: slices.Contains(l.Incident.Harmless, e.Fact.Subject),
 			})
 		}
 	}
@@ -83,13 +83,18 @@ func writeSuspects(b *strings.Builder, list []Suspect, answers int) {
 }
 
 // writeUnseen names the harmless changes that are not in the evidence of a run,
-// because the right answer about such a run is easier.
-func writeUnseen(b *strings.Builder, l Label, list []Suspect) {
+// because the right answer about such a run is easier. A change of another service than
+// that of the run does not count: no run about this service can have it.
+func writeUnseen(b *strings.Builder, service string, l Label, list []Suspect) {
 	if l.Kind != Faulty {
 		return
 	}
 	for _, number := range l.Incident.Harmless {
-		if !slices.ContainsFunc(list, func(s Suspect) bool { return s.Change == number }) {
+		owner, found := l.Incident.HarmlessElsewhere[number]
+		if !found {
+			owner = l.Incident.Service
+		}
+		if owner == service && !slices.ContainsFunc(list, func(s Suspect) bool { return s.Change == number }) {
 			fmt.Fprintf(b, "    easier than it could be: it does not have the harmless change %s\n", plain(number))
 		}
 	}

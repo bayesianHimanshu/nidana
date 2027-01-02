@@ -26,7 +26,7 @@ func TestSuspects(t *testing.T) {
 	list := suspects(label, items)
 	var b strings.Builder
 	writeSuspects(&b, countSuspects(list, tries), 5)
-	writeUnseen(&b, label, list)
+	writeUnseen(&b, "catalog", label, list)
 	const want = `    suspected changes, in 5 answers:
       [E1] CHG8 config, started 12:04:00: 2, 1 of them unsure (harmless)
       [E2] CHG7 config, started 12:00:00: 2  <- the true one

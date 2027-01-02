@@ -20,6 +20,10 @@ func answered(o explain.Outcome, suspect string) ask.Call {
 
 func TestJudge(t *testing.T) {
 	faulty, healthy := Label{Kind: Faulty, TrueChange: "E2"}, Label{Kind: Healthy}
+	// The cause is in another service. The true change is not in the evidence, or is.
+	elsewhere, seen := Label{Kind: Faulty, Elsewhere: true}, Label{Kind: Faulty, Elsewhere: true, TrueChange: "E2"}
+	emptyID := answered(explain.LikelyCause, "")
+	emptyID.Checked.Answer.SuspectedChange = new(string)
 	tests := []struct {
 		name  string
 		label Label
@@ -34,6 +38,15 @@ func TestJudge(t *testing.T) {
 		{"faulty, not clear", faulty, answered(explain.NotClear, ""), Unsure},
 		{"faulty, not clear, but the true change is suspected", faulty, answered(explain.NotClear, "E2"), Unsure},
 		{"faulty, failed", faulty, ask.Call{Error: "x"}, Failed},
+		{"elsewhere, a cause without a change", elsewhere, answered(explain.LikelyCause, ""), NoChangeNamed},
+		{"elsewhere, a change", elsewhere, answered(explain.LikelyCause, "E1"), Wrong},
+		{"elsewhere, a change with an empty ID", elsewhere, emptyID, Wrong},
+		{"elsewhere, nothing wrong", elsewhere, answered(explain.NothingWrong, ""), Wrong},
+		{"elsewhere, not clear", elsewhere, answered(explain.NotClear, ""), Unsure},
+		{"elsewhere, failed", elsewhere, ask.Call{Error: "x"}, Failed},
+		{"elsewhere but seen, the true change", seen, answered(explain.LikelyCause, "E2"), Right},
+		{"elsewhere but seen, another change", seen, answered(explain.LikelyCause, "E1"), Wrong},
+		{"elsewhere but seen, a cause without a change", seen, answered(explain.LikelyCause, ""), NoChangeNamed},
 		{"healthy, nothing wrong", healthy, answered(explain.NothingWrong, ""), Right},
 		{"healthy, a change", healthy, answered(explain.LikelyCause, "E2"), FalseAlarm},
 		{"healthy, a cause without a change", healthy, answered(explain.LikelyCause, ""), FalseAlarm},
@@ -55,13 +68,13 @@ func TestCount(t *testing.T) {
 	overruled.Checked.Dropped = make([]check.Dropped, 3) // counts once: it is one answer
 	got := count([]Try{
 		{Verdict: Right, Call: answered(explain.LikelyCause, "E2")}, {Verdict: Wrong}, {Verdict: FalseAlarm},
-		{Verdict: Unsure, Call: overruled}, {Verdict: Failed}, {Verdict: Failed},
+		{Verdict: Unsure, Call: overruled}, {Verdict: Failed}, {Verdict: Failed}, {Verdict: NoChangeNamed},
 	})
-	if want := (Counts{Right: 1, Wrong: 1, FalseAlarm: 1, Unsure: 1, Failed: 2, Overruled: 1, Dropped: 1}); got != want {
+	if want := (Counts{Right: 1, Wrong: 1, FalseAlarm: 1, Unsure: 1, Failed: 2, NoChangeNamed: 1, Overruled: 1, Dropped: 1}); got != want {
 		t.Errorf("counts = %+v, want %+v", got, want)
 	}
-	if got.Answers() != 4 {
-		t.Errorf("answers = %d, want 4 without the failed calls", got.Answers())
+	if got.Answers() != 5 {
+		t.Errorf("answers = %d, want 5 without the failed calls", got.Answers())
 	}
 }
 

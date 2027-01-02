@@ -41,7 +41,7 @@ type RunResult struct {
 	Label   Label          `json:"label"`
 	Counts  Counts         `json:"counts"`
 	Changes []Suspect      `json:"changes"` // null for a healthy run
-	Range   *Range         `json:"range"`   // of the share of right answers; null without an answer
+	Range   *Range         `json:"range"`   // of the share of right answers; null without an answer, or if none can be right
 	Prompt  explain.Prompt `json:"prompt"`  // the same for every try
 	Tries   []Try          `json:"tries"`
 }
@@ -62,7 +62,7 @@ func NewResults(jobs []Job, tries []Try) []RunResult {
 		}
 		r.Counts = count(r.Tries)
 		r.Changes = countSuspects(job.Changes, r.Tries)
-		if n := r.Counts.Answers(); n > 0 {
+		if n := r.Counts.Answers(); n > 0 && job.Label.canBeRight() {
 			w := wilson(r.Counts.Right, n)
 			r.Range = &w
 		}
@@ -85,7 +85,7 @@ func WriteLabels(w io.Writer, jobs []Job, refused []Refused) error {
 	var b strings.Builder
 	for _, job := range jobs {
 		fmt.Fprintf(&b, "%s\n  %s\n", job.Folder, describeLabel(job.Run.Service, job.Label))
-		writeUnseen(&b, job.Label, job.Changes)
+		writeUnseen(&b, job.Run.Service, job.Label, job.Changes)
 	}
 	writeHealthyNote(&b, slices.ContainsFunc(jobs, func(j Job) bool { return j.Label.Kind == Healthy }))
 	writeRefused(&b, refused)
@@ -103,11 +103,17 @@ func (r Report) Write(w io.Writer) error {
 		fmt.Fprintf(&b, "STOPPED EARLY: %s. There are fewer tries than you asked for.\n", r.Stopped)
 	}
 
-	for _, kind := range []Kind{Faulty, Healthy} {
-		r.writeKind(&b, kind)
+	here, elsewhere := r.runs(Faulty, false), r.runs(Faulty, true)
+	if len(here) > 0 || len(elsewhere) == 0 {
+		writeRuns(&b, "FAULTY runs", Faulty, here)
 	}
+	if len(elsewhere) > 0 {
+		writeRuns(&b, "FAULTY runs with the cause in another service", Faulty, elsewhere)
+	}
+	writeRuns(&b, "HEALTHY runs", Healthy, r.runs(Healthy, false))
 	writeRefused(&b, r.Refused)
 	r.writeMistakes(&b)
+	r.writeNoChangeNamed(&b)
 	r.writeFailed(&b)
 	r.writeCost(&b)
 
@@ -120,11 +126,21 @@ func (r Report) Write(w io.Writer) error {
 	return err
 }
 
-// writeKind prints the runs of one kind, and their total. The two kinds are never
-// added up: a model that always sees a problem would look half right.
-func (r Report) writeKind(b *strings.Builder, kind Kind) {
-	runs := slices.DeleteFunc(slices.Clone(r.Runs), func(x RunResult) bool { return x.Label.Kind != kind })
-	fmt.Fprintf(b, "\n%s runs: %d\n", strings.ToUpper(string(kind)), len(runs))
+// runs returns the runs of one kind, with the cause in another service or not.
+func (r Report) runs(kind Kind, elsewhere bool) []RunResult {
+	var runs []RunResult
+	for _, x := range r.Runs {
+		if x.Label.Kind == kind && x.Label.Elsewhere == elsewhere {
+			runs = append(runs, x)
+		}
+	}
+	return runs
+}
+
+// writeRuns prints runs that are alike, and their total. Different ones are never added
+// up: a model that always sees a problem would look half right.
+func writeRuns(b *strings.Builder, title string, kind Kind, runs []RunResult) {
+	fmt.Fprintf(b, "\n%s: %d\n", title, len(runs))
 	if len(runs) == 0 {
 		fmt.Fprintf(b, "  Nothing is known about how it does on %s runs.\n", kind)
 		return
@@ -132,33 +148,48 @@ func (r Report) writeKind(b *strings.Builder, kind Kind) {
 	var all []Try
 	for _, x := range runs {
 		fmt.Fprintf(b, "  %s\n    %s\n", x.Folder, describeLabel(x.Service, x.Label))
-		writeCounts(b, kind, x.Counts, x.Range)
+		writeCounts(b, x.Label, x.Counts, x.Range)
 		if kind == Faulty {
 			writeSuspects(b, x.Changes, x.Counts.Answers())
-			writeUnseen(b, x.Label, x.Changes)
+			writeUnseen(b, x.Service, x.Label, x.Changes)
 		}
 		all = append(all, x.Tries...)
 	}
 	if len(runs) > 1 {
 		fmt.Fprintf(b, "  Total of %d runs\n", len(runs))
-		writeCounts(b, kind, count(all), nil)
+		label := runs[0].Label
+		for _, x := range runs {
+			if x.Label.canBeRight() {
+				label = x.Label // then the total has a share of right answers too
+			}
+		}
+		writeCounts(b, label, count(all), nil)
 		b.WriteString("    No range for the total: tries on the same run are alike, so it would look\n" +
 			"    more certain than it is.\n")
 	}
 	writeHealthyNote(b, kind == Healthy)
 }
 
-// writeCounts prints counts. rng is nil if there is no range to show.
-func writeCounts(b *strings.Builder, kind Kind, c Counts, rng *Range) {
-	fmt.Fprintf(b, "    right: %d of %d answers", c.Right, c.Answers())
+// writeCounts prints the counts of runs with a label like l. rng is nil if there is no
+// range to show.
+func writeCounts(b *strings.Builder, l Label, c Counts, rng *Range) {
+	if l.canBeRight() {
+		fmt.Fprintf(b, "    right: %d of %d answers", c.Right, c.Answers())
+	} else {
+		fmt.Fprintf(b, "    right: not possible, in %d answers", c.Answers())
+	}
 	if rng != nil {
 		fmt.Fprintf(b, " (95%% range: %.0f%% to %.0f%%)", 100*rng.From, 100*rng.To)
 	}
 	bad, name := c.Wrong, Wrong
-	if kind == Healthy {
+	if l.Kind == Healthy {
 		bad, name = c.FalseAlarm, FalseAlarm
 	}
-	fmt.Fprintf(b, "\n    %s: %d, unsure: %d, calls that failed: %d\n", name, bad, c.Unsure, c.Failed)
+	b.WriteString("\n    ")
+	if l.Elsewhere {
+		fmt.Fprintf(b, "%s: %d, ", NoChangeNamed, c.NoChangeNamed)
+	}
+	fmt.Fprintf(b, "%s: %d, unsure: %d, calls that failed: %d\n", name, bad, c.Unsure, c.Failed)
 	fmt.Fprintf(b, "    the check overruled %d and dropped claims in %d\n", c.Overruled, c.Dropped)
 }
 
@@ -200,6 +231,23 @@ func (r Report) writeMistakes(b *strings.Builder) {
 	}
 }
 
+// writeNoChangeNamed lists the summaries of the answers that only a person can judge.
+func (r Report) writeNoChangeNamed(b *strings.Builder) {
+	var lines []string
+	for _, x := range r.Runs {
+		for _, t := range x.Tries {
+			if t.Verdict == NoChangeNamed {
+				a := t.Call.Checked.Answer
+				lines = append(lines, fmt.Sprintf("  %s confidence: %s, try %d, the cause is in %s\n    %q\n",
+					a.Confidence, x.Folder, t.Number, x.Label.Incident.Service, a.Summary))
+			}
+		}
+	}
+	if len(lines) > 0 {
+		fmt.Fprintf(b, "\nNo change named: %d. Judge these yourself: do they blame the right service?\n%s", len(lines), strings.Join(lines, ""))
+	}
+}
+
 func (r Report) writeFailed(b *strings.Builder) {
 	var lines []string
 	for _, x := range r.Runs {
@@ -215,10 +263,13 @@ func (r Report) writeFailed(b *strings.Builder) {
 }
 
 func (r Report) writeCost(b *strings.Builder) {
-	calls, right := 0, map[Kind]int{}
+	calls, hopeless, right := 0, 0, map[Kind]int{}
 	var seconds []float64
 	for _, x := range r.Runs {
 		calls += len(x.Tries)
+		if !x.Label.canBeRight() {
+			hopeless += len(x.Tries)
+		}
 		right[x.Label.Kind] += x.Counts.Right
 		for _, t := range x.Tries {
 			if t.Call.Response != nil {
@@ -240,6 +291,9 @@ func (r Report) writeCost(b *strings.Builder) {
 	} else {
 		b.WriteString("  For each right answer: there is none\n")
 	}
+	if hopeless > 0 {
+		fmt.Fprintf(b, "  This includes %d calls about runs for which no answer can be right.\n", hopeless)
+	}
 	if len(seconds) > 0 {
 		fmt.Fprintf(b, "  Median time of a call that got a response: %.1fs\n", median(seconds))
 	}
@@ -258,6 +312,13 @@ func median(values []float64) float64 {
 func describeLabel(service string, l Label) string {
 	if l.Kind == Healthy {
 		return fmt.Sprintf("healthy: %s, nothing was planted", service)
+	}
+	if l.TrueChange == "" {
+		return fmt.Sprintf("faulty: %s, but the cause is in %s; the true change %s is not in the evidence, so \"right\" is not possible (%s)",
+			service, l.Incident.Service, l.Incident.ChangeID, l.Incident.IncidentID)
+	}
+	if l.Elsewhere {
+		service += ", but the cause is in " + l.Incident.Service
 	}
 	return fmt.Sprintf("faulty: %s, the true change is [%s] %s (%s)", service, l.TrueChange, l.Incident.ChangeID, l.Incident.IncidentID)
 }

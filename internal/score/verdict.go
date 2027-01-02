@@ -17,6 +17,9 @@ const (
 	FalseAlarm Verdict = "false alarm" // only for a healthy run
 	Unsure     Verdict = "unsure"      // the outcome is "not clear"
 	Failed     Verdict = "failed"      // there is no answer
+	// NoChangeNamed is only for a run whose cause is in another service. The answer has
+	// a likely cause, but no change. Code cannot tell if it blames the right service.
+	NoChangeNamed Verdict = "no change named"
 )
 
 // Judge compares the checked answer of a call with the label of its run.
@@ -32,7 +35,10 @@ func Judge(l Label, c ask.Call) Verdict {
 		return Right
 	case l.Kind == Healthy:
 		return FalseAlarm
-	case a.Outcome == explain.LikelyCause && a.SuspectedChange != nil && *a.SuspectedChange == l.TrueChange:
+	case a.Outcome == explain.LikelyCause && a.SuspectedChange == nil && l.Elsewhere:
+		return NoChangeNamed
+	// An empty TrueChange is not in the evidence, so nothing may match it.
+	case a.Outcome == explain.LikelyCause && a.SuspectedChange != nil && l.TrueChange != "" && *a.SuspectedChange == l.TrueChange:
 		return Right
 	}
 	return Wrong
@@ -54,13 +60,15 @@ type Counts struct {
 	FalseAlarm int `json:"false_alarm"`
 	Unsure     int `json:"unsure"`
 	Failed     int `json:"failed"`
+	// NoChangeNamed is 0 unless the cause is in another service.
+	NoChangeNamed int `json:"no_change_named"`
 	// These two are about answers that are counted above too.
 	Overruled int `json:"overruled"` // the check changed the outcome to "not clear"
 	Dropped   int `json:"dropped"`   // the check dropped at least one claim
 }
 
 // Answers is how many answers there are. A failed call is not an answer.
-func (c Counts) Answers() int { return c.Right + c.Wrong + c.FalseAlarm + c.Unsure }
+func (c Counts) Answers() int { return c.Right + c.Wrong + c.FalseAlarm + c.Unsure + c.NoChangeNamed }
 
 // count adds up the tries.
 func count(tries []Try) Counts {
@@ -77,6 +85,8 @@ func count(tries []Try) Counts {
 			c.Unsure++
 		case Failed:
 			c.Failed++
+		case NoChangeNamed:
+			c.NoChangeNamed++
 		}
 		if checked := t.Call.Checked; checked != nil {
 			if checked.Overruled {
