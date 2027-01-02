@@ -1,0 +1,59 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/bayesianHimanshu/nidana/shop/internal/api"
+	"github.com/bayesianHimanshu/nidana/shop/internal/web"
+)
+
+// TestShare runs in a copy of the patched checkout. Its inventory checks order IDs
+// with the same function as the real one.
+func TestShare(t *testing.T) {
+	sh := newShop(t)
+	var refused atomic.Int64
+	sh.onReserve = func(w http.ResponseWriter, r *http.Request) {
+		var req api.ReserveRequest
+		if err := web.ReadJSON(w, r, &req); err != nil {
+			t.Error(err)
+		}
+		if len(req.OrderID) != len("ord_")+12 {
+			t.Errorf("the order ID %q does not have 12 characters", req.OrderID)
+		}
+		if err := api.CheckID("order_id", req.OrderID); err != nil {
+			refused.Add(1)
+			web.WriteError(w, sh.log, http.StatusBadRequest, api.BadRequest, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}
+
+	const orders = 2000
+	codes := map[int]int64{}
+	for range orders {
+		rec := httptest.NewRecorder()
+		sh.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(orderBody)))
+		codes[rec.Code]++
+	}
+	if codes[http.StatusBadGateway] != refused.Load() || codes[http.StatusCreated] != orders-refused.Load() {
+		t.Errorf("status codes = %v, but inventory refused %d of %d", codes, refused.Load(), orders)
+	}
+	// 31.7% is expected. Chance alone goes past these limits once in over a million runs.
+	if share := float64(refused.Load()) / orders; share < 0.265 || share > 0.37 {
+		t.Errorf("%.1f%% of the orders failed, want about 31.7%%", 100*share)
+	}
+	if !strings.Contains(sh.logs.String(), `"msg":"order not placed: could not reserve stock"`) ||
+		!strings.Contains(sh.logs.String(), `"error":"inventory answered 400 bad_request"`) {
+		t.Error("the log does not say why")
+	}
+	// Nothing was reserved for these orders, so there is nothing to give back.
+	for _, call := range sh.calls {
+		if call == "release" {
+			t.Fatal("checkout released stock that was never held")
+		}
+	}
+}

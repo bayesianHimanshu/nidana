@@ -27,7 +27,7 @@ func (in *Injector) Revert(ctx context.Context) error {
 	return nil
 }
 
-// restore puts the old image back and then removes the change record. The shop
+// restore puts the old image back and then removes the change records. The shop
 // comes first and does not need fakesnow. Every step may have been done already.
 func (in *Injector) restore(ctx context.Context, a *active) error {
 	if err := in.restoreImage(ctx, a); err != nil {
@@ -36,9 +36,9 @@ func (in *Injector) restore(ctx context.Context, a *active) error {
 	if err := in.markReverted(a); err != nil {
 		return fmt.Errorf("%s is restored, but the time could not be saved: %w\n%s", a.Truth.Service, err, in.leftToDo(a, false))
 	}
-	if err := in.removeRecord(ctx, a); err != nil {
-		return fmt.Errorf("the image of %s needs nothing more, but change %s could not be confirmed as gone: %w\n%s",
-			a.Truth.Service, a.Truth.ChangeID, err, in.leftToDo(a, false))
+	if err := in.removeRecords(ctx, a); err != nil {
+		return fmt.Errorf("the image of %s needs nothing more, but %s could not be confirmed as gone: %w\n%s",
+			a.Truth.Service, a.changeNames(), err, in.leftToDo(a, false))
 	}
 	return truth.Remove(in.activePath())
 }
@@ -96,10 +96,10 @@ func (in *Injector) markReverted(a *active) error {
 	return truth.Save(in.dir, record)
 }
 
-// removeRecord deletes the change record and waits until fakesnow has followed.
-func (in *Injector) removeRecord(ctx context.Context, a *active) error {
-	in.say("Removing change %s. fakesnow can take a minute or two to follow.", a.Truth.ChangeID)
-	if err := in.deleteRecord(ctx); err != nil {
+// removeRecords deletes the change records and waits until fakesnow has followed.
+func (in *Injector) removeRecords(ctx context.Context, a *active) error {
+	in.say("Removing %s. fakesnow can take a minute or two to follow.", a.changeNames())
+	if err := in.deleteRecords(ctx); err != nil {
 		return err
 	}
 	d, err := in.getDeployment(ctx, snowNamespace, snowService)
@@ -107,7 +107,7 @@ func (in *Injector) removeRecord(ctx context.Context, a *active) error {
 		return err
 	}
 	if d == nil {
-		in.say("The cluster has no fakesnow, so nothing serves the change.")
+		in.say("The cluster has no fakesnow, so nothing serves its changes.")
 		return nil
 	}
 	return in.waitForRecord(ctx, a.Truth.ChangeID, a.Commit, false)

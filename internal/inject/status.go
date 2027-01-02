@@ -69,9 +69,9 @@ func (in *Injector) Status(ctx context.Context) error {
 	case err != nil:
 		return err
 	case served:
-		in.say("Change %s: served by fakesnow", a.Truth.ChangeID)
+		in.say("%s: served by fakesnow", a.changeNames())
 	default:
-		in.say("Change %s: not served by fakesnow", a.Truth.ChangeID)
+		in.say("%s: not served by fakesnow", a.changeNames())
 	}
 	return nil
 }

@@ -1,0 +1,44 @@
+diff --git a/shop/checkout/orderid.go b/shop/checkout/orderid.go
+new file mode 100644
+index 0000000..3b5ff33
+--- /dev/null
++++ b/shop/checkout/orderid.go
+@@ -0,0 +1,17 @@
++package main
++
++import (
++	"crypto/rand"
++	"encoding/base64"
++)
++
++// orderIDBytes is how many random bytes an order ID has. Base64 makes 4 characters
++// of every 3 bytes.
++const orderIDBytes = 9
++
++// newOrderID returns a new order ID, such as ord_Zk3vQ81mXc7T.
++func newOrderID() string {
++	random := make([]byte, orderIDBytes)
++	_, _ = rand.Read(random) // it never fails
++	return "ord_" + base64.StdEncoding.EncodeToString(random)
++}
+diff --git a/shop/checkout/server.go b/shop/checkout/server.go
+index 50e8242..9e3a801 100644
+--- a/shop/checkout/server.go
++++ b/shop/checkout/server.go
+@@ -2,7 +2,6 @@ package main
+ 
+ import (
+ 	"context"
+-	"crypto/rand"
+ 	"errors"
+ 	"fmt"
+ 	"log/slog"
+@@ -56,7 +55,7 @@ func (s *server) order(w http.ResponseWriter, r *http.Request) outcome {
+ 	}
+ 
+ 	order := api.Order{
+-		OrderID:    "ord_" + rand.Text(),
++		OrderID:    newOrderID(),
+ 		ProductID:  req.ProductID,
+ 		Quantity:   req.Quantity,
+ 		TotalCents: int64(req.Quantity) * req.UnitPriceCents,

@@ -407,11 +407,16 @@ kubectl --kubeconfig ~/.kube/nidana.conf -n nidana rollout restart deployment/fa
 
 The injector releases a bad version of a service in the cluster, and puts the old
 one back afterwards. Like a real release, it leaves a change record in fakesnow. It
-runs on your machine and uses kubectl. So far there is one fault, a bad release of
-checkout.
+runs on your machine and uses kubectl. There are two faults, both a bad release of
+checkout:
 
-The cluster needs the traffic, Prometheus, and a fakesnow that can take a change
-record. If yours is older than this section, update it once:
+| Fault | What fails | Changes |
+|---|---|---|
+| `checkout-discount` | every order for two or more items | only the release |
+| `checkout-order-id` | about 32% of all orders, by chance | the release, and two harmless ones |
+
+The cluster needs the traffic, Prometheus, and the present fakesnow and collectors. If
+yours are older than this section, update them once. Do that while nothing is planted:
 
 ```
 make images load deploy
@@ -421,15 +426,34 @@ Then plant the fault, investigate it, and revert it:
 
 ```
 go run ./cmd/injector list
-make fault-image                               # build the bad image and copy it to w1 and w2
-go run ./cmd/injector plant checkout-discount  # takes a few minutes
+make fault-image FAULT=checkout-order-id       # build the bad image and copy it to w1 and w2
+go run ./cmd/injector plant checkout-order-id  # takes a few minutes
 go run ./cmd/injector status
 
 make forward                                   # in another terminal
-go run ./cmd/nidana investigate checkout       # wait about 5 minutes first, for the numbers
+go run ./cmd/nidana investigate -window 1h checkout  # 15 minutes after planting
 
 go run ./cmd/injector revert                   # safe to run twice
 ```
+
+**Investigate 15 minutes after planting, with `-window 1h`.** By then the start times of
+the numbers are known, and both harmless changes are in the window:
+
+- Up to 5 minutes after the release, `score` refuses the run, and the later harmless
+  change may not be there yet.
+- From about 35 minutes on, the earlier one is no longer in a window of 1 hour, and there
+  are too few values before the fault to give its start.
+
+The harmless changes are only records in fakesnow. Nothing really changes for them:
+
+| When | Kind | Summary |
+|---|---|---|
+| 25 minutes before the release | config | Raise the wait for inventory answers |
+| the release | release | Make order IDs shorter |
+| 4 minutes after it | config | Change the stock reservation settings for the sale |
+
+All three are published together. The last one has a time in the future then, and the
+changes collector leaves it out until that time. `revert` removes all three.
 
 - `make fault-image` takes the commit that checkout runs in the cluster and adds one
   patch from `internal/inject`. It works in a temporary copy, not in your folder.
@@ -457,6 +481,17 @@ Known limits:
 - **The change record can stand out.** The rollout takes seconds, while the other
   changes took 5 to 50 minutes. Their times also all have the same seconds, because
   they count back from the start of fakesnow.
+- **The release still differs from the harmless changes.** It is the only one of kind
+  `release`, and the only one after which a pod started again. In real life, a change of
+  the config often restarts pods too.
+- **Only the time speaks against the later harmless change.** The first orders fail
+  within seconds after the release, so the start of a number usually shows that the
+  later change did not cause it. But that start is a range of 10 minutes or more. In
+  about 1 of 6 simulated runs, 15 minutes after the release, it included both changes.
+  Then only `first counted` shows the order, and that is missing if there were failures
+  before.
+- **A harmless change is only harmless because we made it up.** The agent cannot look
+  into the config to find that out.
 - **Change numbers are used again.** After a revert, the next fault gets the same
   number. The incident ID tells them apart.
 - **The time of the revert can be late.** If someone deployed another checkout, the
@@ -490,7 +525,15 @@ FAULTY runs: 1
     right: 9 of 10 answers (95% range: 60% to 98%)
     wrong: 1, unsure: 0, calls that failed: 0
     the check overruled 0 and dropped claims in 1
+    suspected changes, in 10 answers:
+      [E1] CHG0030017 release, started 16:15:00: 9  <- the true one
+      none: 1
 ```
+
+If the fault came with harmless changes, they are in that list too, marked `(harmless)`,
+so you can see which one misled the model. `2, 1 of them unsure` means that one of those
+two answers was "not clear". If such a change is not in the run, the report says that the
+run is easier than it could be.
 
 | | Faulty run | Healthy run |
 |---|---|---|
@@ -523,7 +566,8 @@ be saved in the repository or beside the runs, and the agent must never get acce
 
 What a score does **not** prove:
 
-- **That it works for other faults.** There is only one so far, and it may be an easy one.
+- **That it works for other faults.** There are only two so far, both a bad release of
+  checkout, and they may be easy ones.
 - **That it works for other incidents of the same fault.** Ten tries on one run are not
   ten incidents. The 95% range only says how much the answers about that run vary by
   chance. A total over several runs has no range for the same reason.

@@ -10,7 +10,7 @@ import (
 
 // imageScript runs scripts/fault-image.sh from repo, with stand-ins for kubectl,
 // nerdctl and multipass, while the cluster runs the tag current.
-func imageScript(t *testing.T, repo repoCopy, injectorDir, current string) (out, built string, err error) {
+func imageScript(t *testing.T, repo repoCopy, injectorDir, current, fault string) (out, built string, err error) {
 	t.Helper()
 	bin, built := t.TempDir(), t.TempDir()
 	for name, script := range map[string]string{
@@ -30,7 +30,7 @@ func imageScript(t *testing.T, repo repoCopy, injectorDir, current string) (out,
 		}
 	}
 	cmd := exec.CommandContext(t.Context(), filepath.Join(repo.dir, "scripts/fault-image.sh"),
-		"some.conf", "n1", "registry.example/shop", injectorDir, "checkout-discount")
+		"some.conf", "n1", "registry.example/shop", injectorDir, fault)
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
 	raw, err := cmd.CombinedOutput()
 	return string(raw), built, err
@@ -39,6 +39,12 @@ func imageScript(t *testing.T, repo repoCopy, injectorDir, current string) (out,
 // TestImageScript checks that the script and the injector work out the same tag,
 // and that the patch is the only difference to the commit in the cluster.
 func TestImageScript(t *testing.T) {
+	for _, f := range Faults() {
+		t.Run(f.Name, func(t *testing.T) { testImageScript(t, f) })
+	}
+}
+
+func testImageScript(t *testing.T, f Fault) {
 	repo := newRepoCopy(t)
 	// Work in progress, which must not end up in the image or be touched.
 	draft := filepath.Join(repo.dir, "shop/checkout/draft.go")
@@ -46,11 +52,11 @@ func TestImageScript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, built, err := imageScript(t, repo, t.TempDir(), repo.tag)
+	out, built, err := imageScript(t, repo, t.TempDir(), repo.tag, f.Name)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	commit, tag, err := checkoutDiscount.commitAndTag(repo.tag)
+	commit, tag, err := f.commitAndTag(repo.tag)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +68,7 @@ func TestImageScript(t *testing.T) {
 	}
 
 	// Undo the patch in what was built. Nothing may be left that differs.
-	patch, err := filepath.Abs("checkout-discount.patch")
+	patch, err := filepath.Abs(f.Name + ".patch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +100,7 @@ func TestImageScriptRefuses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, _, err := imageScript(t, repo, tt.injectorDir, tt.tag)
+			out, _, err := imageScript(t, repo, tt.injectorDir, tt.tag, "checkout-discount")
 			if err == nil || !strings.Contains(out, tt.want) {
 				t.Errorf("error %v, output %q; want a failure with %q", err, out, tt.want)
 			}
@@ -102,6 +108,14 @@ func TestImageScriptRefuses(t *testing.T) {
 				t.Errorf("it went on to build:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestSameTagAsEver: a new fault must not change the image of an old one.
+func TestSameTagAsEver(t *testing.T) {
+	commit, tag, err := checkoutDiscount.commitAndTag("1d8d000")
+	if err != nil || commit != "feea97959e20f4bf15d38650d3218940bbc88ab1" || tag != "feea979" {
+		t.Errorf("commit %s, tag %s, error %v", commit, tag, err)
 	}
 }
 

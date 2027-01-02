@@ -1,0 +1,25 @@
+package main
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/bayesianHimanshu/nidana/shop/internal/metrics"
+)
+
+// TestRefused sends the real inventory the two characters that its order IDs must
+// not have. It refuses them before it needs its database.
+func TestRefused(t *testing.T) {
+	s := &server{metrics: metrics.New(), log: slog.New(slog.DiscardHandler)}
+	for _, id := range []string{"ord_Zk3vQ81m+c7T", "ord_Zk3vQ81m/c7T"} {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reservations",
+			strings.NewReader(`{"order_id":"`+id+`","product_id":"mug","quantity":1}`)))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "bad_request") {
+			t.Errorf("%s: %d %s, want 400 bad_request", id, rec.Code, rec.Body)
+		}
+	}
+}
